@@ -1,0 +1,23 @@
+spring:
+  application:
+    name: boat-production
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/boatproduction}
+    username: ${DB_USER:boat}
+    password: ${DB_PASSWORD:boat_dev_password}
+  flyway:
+    enabled: true
+
+server:
+  port: 8080
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+logging:
+  level:
+    root: INFO
+    ru.e1exus: INFO
