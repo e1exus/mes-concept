@@ -1,0 +1,68 @@
+syntax = "proto3";
+
+package ru.e1exus.staff.v1;
+
+option java_package = "ru.e1exus.staff.rpc";
+option java_multiple_files = true;
+
+import "google/protobuf/empty.proto";
+
+service Staff {
+  rpc CreateEmployee (EmployeeName) returns (EmployeeRecord);
+  rpc GetEmployee (EmployeeId) returns (EmployeeRecord);
+  rpc ListEmployees (google.protobuf.Empty) returns (EmployeeList);
+  rpc AddAvailability (AvailabilityChange) returns (AvailabilityRecord);
+  rpc ListAvailability (EmployeeId) returns (AvailabilityList);
+  rpc UpdateAvailability (AvailabilityChange) returns (AvailabilityRecord);
+  rpc DeleteAvailability (AvailabilityKey) returns (google.protobuf.Empty);
+  rpc CheckAvailability (AvailabilityCheck) returns (AvailabilityChecks);
+}
+
+message EmployeeId { int64 employee_id = 1; }
+message EmployeeName { string name = 1; }
+
+message EmployeeRecord {
+  int64 id = 1;
+  string name = 2;
+}
+
+message EmployeeList { repeated EmployeeRecord employees = 1; }
+
+message AvailabilityKey {
+  int64 employee_id = 1;
+  int64 interval_id = 2;
+}
+
+message TimeWindow {
+  string date = 1;
+  string start = 2;
+  string end = 3;
+}
+
+message AvailabilityChange {
+  AvailabilityKey key = 1;
+  TimeWindow window = 2;
+}
+
+message AvailabilityRecord {
+  AvailabilityKey key = 1;
+  TimeWindow window = 2;
+}
+
+message AvailabilityList { repeated AvailabilityRecord intervals = 1; }
+
+message AvailabilityCheck {
+  repeated int64 employee_ids = 1;
+  TimeWindow window = 2;
+  int64 creator_id = 3;
+}
+
+message AvailabilityChecks { repeated int64 unavailable_employee_ids = 1; }
+
+message StaffEvent {
+  int64 id = 1;
+  int64 employee_id = 2;
+  string type = 3;
+  string details = 4;
+  string occurred_at = 5;
+}
