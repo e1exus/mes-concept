@@ -6,33 +6,29 @@ import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.tags.Tag
-import jakarta.validation.Valid
-import jakarta.validation.constraints.NotBlank
-import jakarta.validation.constraints.NotNull
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.*
+import reactor.core.publisher.Mono
+import ru.e1exus.common.presentation.validateInput
 import ru.e1exus.employee.application.EmployeeService
+import ru.e1exus.employee.domain.Employee
 import java.time.LocalDate
 import java.time.LocalTime
 
 data class CreateEmployeeRequest(
-  @field:NotBlank(message = "Укажите имя сотрудника")
   @field:Schema(description = "Имя сотрудника", example = "Иван Петров")
   val name: String
 )
 
 data class AvailabilityRequest(
-  @field:NotNull(message = "Укажите дату")
   @field:Schema(description = "Дата доступности", example = "2026-10-23")
-  val date: LocalDate?,
+  val date: LocalDate,
 
-  @field:NotNull(message = "Укажите время начала")
   @field:Schema(description = "Начало интервала", example = "09:00")
-  val startTime: LocalTime?,
+  val startTime: LocalTime,
 
-  @field:NotNull(message = "Укажите время окончания")
   @field:Schema(description = "Конец интервала", example = "17:00")
-  val endTime: LocalTime?
+  val endTime: LocalTime
 )
 
 data class AvailabilityCheckResponse(
@@ -55,8 +51,10 @@ class EmployeeController(
     ApiResponse(responseCode = "400", description = "Не указано имя или неверный JSON"),
     ApiResponse(responseCode = "500", description = "Ошибка сервера")
   ])
-  fun create(@Valid @RequestBody request: CreateEmployeeRequest) =
-    service.create(request.name)
+  fun create(@RequestBody request: CreateEmployeeRequest): Mono<Employee> {
+    validateInput(request.name.isNotBlank() && request.name.length <= 200, "name: укажите имя сотрудника до 200 символов")
+    return service.create(request.name)
+  }
 
   @GetMapping
   @Operation(summary = "Получить сотрудников")
@@ -92,8 +90,8 @@ class EmployeeController(
   fun addAvailability(
     @Parameter(description = "Идентификатор сотрудника")
     @PathVariable id: Long,
-    @Valid @RequestBody request: AvailabilityRequest
-  ) = service.addAvailability(id, request.date!!, request.startTime!!, request.endTime!!)
+    @RequestBody request: AvailabilityRequest
+  ) = service.addAvailability(id, request.date, request.startTime, request.endTime)
 
   @GetMapping("/{id}/availability")
   @Operation(summary = "Получить доступность", description = "Возвращает сохранённые интервалы сотрудника.")
@@ -125,9 +123,9 @@ class EmployeeController(
     @PathVariable id: Long,
     @Parameter(description = "Идентификатор интервала")
     @PathVariable intervalId: Long,
-    @Valid @RequestBody request: AvailabilityRequest
+    @RequestBody request: AvailabilityRequest
   ) = service.updateAvailability(
-    id, intervalId, request.date!!, request.startTime!!, request.endTime!!
+    id, intervalId, request.date, request.startTime, request.endTime
   )
 
   @DeleteMapping("/{id}/availability/{intervalId}")
@@ -167,5 +165,5 @@ class EmployeeController(
     @RequestParam startTime: LocalTime,
     @Parameter(description = "Время окончания", example = "14:00")
     @RequestParam endTime: LocalTime
-  ) = AvailabilityCheckResponse(service.isAvailable(id, date, startTime, endTime))
+  ) = service.isAvailable(id, date, startTime, endTime).map(::AvailabilityCheckResponse)
 }

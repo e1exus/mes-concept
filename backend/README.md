@@ -19,7 +19,7 @@ Backend-приложение на Kotlin и Spring Boot для управлен�
 
 - `domain` -- бизнес-модели
 - `application` -- сервисы и порты
-- `infrastructure` -- JDBC-репозитории
+- `infrastructure` -- R2DBC-репозитории
 - `presentation` -- REST-контроллеры
 
 ## Запуск
@@ -58,7 +58,7 @@ OpenAPI JSON:
 
 http://localhost:8080/v3/api-docs
 
-Миграции Flyway применяются автоматически при запуске.
+Запросы приложения используют R2DBC (`DB_R2DBC_URL`). Flyway применяет миграции при запуске через отдельный JDBC URL (`DB_URL`). В Docker Compose оба адреса настроены автоматически.
 
 ## Интеграционные тесты
 
@@ -72,10 +72,7 @@ http://localhost:8080/v3/api-docs
 docker compose --profile test run --rm test
 ```
 
-Тестовый сервис использует PostgreSQL из Docker Compose.
-
-Тесты запускают Spring Boot и настоящие JDBC-репозитории.
-Изменения, сделанные тестами, откатываются транзакциями.
+Тесты запускают Spring Boot и проверяют API и операции через R2DBC на отдельном PostgreSQL. Данные тестовой базы хранятся в памяти и удаляются при остановке контейнера `test-postgres`.
 
 ## Основные эндпоинты
 

@@ -5,6 +5,8 @@ services:
       POSTGRES_DB: boatproduction
       POSTGRES_USER: ${DB_USER:-boat}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-boat_dev_password}
+    ports:
+      - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -18,6 +20,7 @@ services:
     ports:
       - "8080:8080"
     environment:
+      DB_R2DBC_URL: r2dbc:postgresql://postgres:5432/boatproduction
       DB_URL: jdbc:postgresql://postgres:5432/boatproduction
       DB_USER: ${DB_USER:-boat}
       DB_PASSWORD: ${DB_PASSWORD:-boat_dev_password}
@@ -35,13 +38,29 @@ services:
       - .:/app
       - gradle_cache:/home/gradle/.gradle
     environment:
-      DB_URL: jdbc:postgresql://postgres:5432/boatproduction
+      DB_R2DBC_URL: r2dbc:postgresql://test-postgres:5432/boatproduction
+      DB_URL: jdbc:postgresql://test-postgres:5432/boatproduction
       DB_USER: ${DB_USER:-boat}
       DB_PASSWORD: ${DB_PASSWORD:-boat_dev_password}
     depends_on:
-      postgres:
+      test-postgres:
         condition: service_healthy
     command: gradle test --no-daemon
+
+  test-postgres:
+    image: postgres:17-alpine
+    profiles: [test]
+    environment:
+      POSTGRES_DB: boatproduction
+      POSTGRES_USER: ${DB_USER:-boat}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-boat_dev_password}
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
 volumes:
   postgres_data:

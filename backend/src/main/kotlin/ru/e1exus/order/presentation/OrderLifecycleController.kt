@@ -6,13 +6,13 @@ import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.tags.Tag
-import jakarta.validation.Valid
-import jakarta.validation.constraints.NotBlank
 import org.springframework.web.bind.annotation.*
+import reactor.core.publisher.Mono
+import ru.e1exus.common.presentation.validateInput
 import ru.e1exus.order.application.OrderLifecycleService
+import ru.e1exus.order.domain.Order
 
 data class CancelOrderRequest(
-  @field:NotBlank(message = "Укажите причину отмены")
   @field:Schema(description = "Обязательная причина отмены", example = "Клиент отказался от заказа")
   val reason: String
 )
@@ -73,6 +73,9 @@ class OrderLifecycleController(
   fun cancel(
     @Parameter(description = "Идентификатор заказа")
     @PathVariable id: Long,
-    @Valid @RequestBody request: CancelOrderRequest
-  ) = service.cancel(id, request.reason)
+    @RequestBody request: CancelOrderRequest
+  ): Mono<Order> {
+    validateInput(request.reason.isNotBlank(), "reason: укажите причину отмены")
+    return service.cancel(id, request.reason)
+  }
 }

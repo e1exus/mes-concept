@@ -6,20 +6,18 @@ import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.tags.Tag
-import jakarta.validation.Valid
-import jakarta.validation.constraints.Min
-import jakarta.validation.constraints.NotBlank
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.*
+import reactor.core.publisher.Mono
+import ru.e1exus.common.presentation.validateInput
 import ru.e1exus.work.application.WorkService
+import ru.e1exus.work.domain.Work
 import java.time.LocalDate
 
 data class WorkRequest(
-  @field:NotBlank
   @field:Schema(description = "Название этапа производства", example = "Покраска")
   val stage: String,
 
-  @field:NotBlank
   @field:Schema(description = "Название работы", example = "Покраска корпуса")
   val title: String,
 
@@ -29,13 +27,11 @@ data class WorkRequest(
   @field:Schema(description = "Срок работы, необязательный", example = "2026-11-15")
   val deadline: LocalDate? = null,
 
-  @field:Min(1)
   @field:Schema(description = "Минимальное количество участников", example = "2", minimum = "1")
   val minParticipants: Int
 )
 
 data class CancelWorkRequest(
-  @field:NotBlank
   @field:Schema(description = "Причина отмены", example = "Работа больше не требуется")
   val reason: String
 )
@@ -58,8 +54,11 @@ class WorkController(
   ])
   fun create(
     @Parameter(description = "Идентификатор заказа") @PathVariable orderId: Long,
-    @Valid @RequestBody request: WorkRequest
-  ) = service.create(orderId, request.stage, request.title, request.description, request.deadline, request.minParticipants)
+    @RequestBody request: WorkRequest
+  ): Mono<Work> {
+    validateWork(request)
+    return service.create(orderId, request.stage, request.title, request.description, request.deadline, request.minParticipants)
+  }
 
   @GetMapping("/api/orders/{orderId}/works")
   @Operation(summary = "Получить работы заказа")
@@ -92,8 +91,11 @@ class WorkController(
   ])
   fun update(
     @Parameter(description = "Идентификатор работы") @PathVariable id: Long,
-    @Valid @RequestBody request: WorkRequest
-  ) = service.update(id, request.stage, request.title, request.description, request.deadline, request.minParticipants)
+    @RequestBody request: WorkRequest
+  ): Mono<Work> {
+    validateWork(request)
+    return service.update(id, request.stage, request.title, request.description, request.deadline, request.minParticipants)
+  }
 
   @PostMapping("/api/works/{id}/cancel")
   @Operation(summary = "Отменить работу", description = "Отменяет незавершённую работу с обязательной причиной.")
@@ -106,6 +108,15 @@ class WorkController(
   ])
   fun cancel(
     @Parameter(description = "Идентификатор работы") @PathVariable id: Long,
-    @Valid @RequestBody request: CancelWorkRequest
-  ) = service.cancel(id, request.reason)
+    @RequestBody request: CancelWorkRequest
+  ): Mono<Work> {
+    validateInput(request.reason.isNotBlank(), "reason: укажите причину отмены")
+    return service.cancel(id, request.reason)
+  }
+
+  private fun validateWork(request: WorkRequest) {
+    validateInput(request.stage.isNotBlank() && request.stage.length <= 200, "stage: укажите этап до 200 символов")
+    validateInput(request.title.isNotBlank() && request.title.length <= 200, "title: укажите название до 200 символов")
+    validateInput(request.minParticipants >= 1, "minParticipants: укажите хотя бы одного участника")
+  }
 }

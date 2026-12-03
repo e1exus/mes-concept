@@ -6,46 +6,40 @@ import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.tags.Tag
-import jakarta.validation.Valid
-import jakarta.validation.constraints.NotBlank
-import jakarta.validation.constraints.NotNull
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.*
+import reactor.core.publisher.Mono
+import ru.e1exus.common.presentation.validateInput
 import ru.e1exus.order.application.OrderService
+import ru.e1exus.order.domain.Order
 import java.time.LocalDate
 
 data class CreateOrderRequest(
-  @field:NotBlank
   @field:Schema(description = "Источник заказа", example = "Сайт")
   val source: String,
 
-  @field:NotBlank
   @field:Schema(description = "Модель лодки", example = "Моторная лодка М-5")
   val boatModel: String,
 
-  @field:NotBlank
   @field:Schema(description = "Согласованная конфигурация лодки", example = "Алюминиевый корпус, мотор 40 л.с.")
   val configuration: String,
 
   @field:Schema(description = "Дополнительное описание")
   val description: String? = null,
 
-  @field:NotNull
   @field:Schema(description = "Срок изготовления", example = "2026-12-20")
-  val deadline: LocalDate?
+  val deadline: LocalDate
 )
 
 data class UpdateOrderRequest(
-  @field:NotBlank
   @field:Schema(description = "Новая конфигурация лодки")
   val configuration: String,
 
   @field:Schema(description = "Описание заказа")
   val description: String? = null,
 
-  @field:NotNull
   @field:Schema(description = "Срок изготовления", example = "2026-12-25")
-  val deadline: LocalDate?,
+  val deadline: LocalDate,
 
   @field:Schema(description = "Причина изменения срока, обязательна при его изменении")
   val reason: String? = null
@@ -66,8 +60,12 @@ class OrderController(
     ApiResponse(responseCode = "400", description = "Некорректные данные заказа"),
     ApiResponse(responseCode = "500", description = "Ошибка сервера")
   ])
-  fun create(@Valid @RequestBody request: CreateOrderRequest) =
-    service.create(request.source, request.boatModel, request.configuration, request.description, request.deadline!!)
+  fun create(@RequestBody request: CreateOrderRequest): Mono<Order> {
+    validateInput(request.source.isNotBlank() && request.source.length <= 100, "source: укажите источник заказа до 100 символов")
+    validateInput(request.boatModel.isNotBlank() && request.boatModel.length <= 200, "boatModel: укажите модель лодки до 200 символов")
+    validateInput(request.configuration.isNotBlank(), "configuration: укажите конфигурацию")
+    return service.create(request.source, request.boatModel, request.configuration, request.description, request.deadline)
+  }
 
   @GetMapping
   @Operation(summary = "Список заказов", description = "Возвращает все заказы, включая завершённые и отменённые.")
@@ -98,6 +96,9 @@ class OrderController(
   ])
   fun update(
     @Parameter(description = "Идентификатор заказа") @PathVariable id: Long,
-    @Valid @RequestBody request: UpdateOrderRequest
-  ) = service.update(id, request.configuration, request.description, request.deadline!!, request.reason)
+    @RequestBody request: UpdateOrderRequest
+  ): Mono<Order> {
+    validateInput(request.configuration.isNotBlank(), "configuration: укажите конфигурацию")
+    return service.update(id, request.configuration, request.description, request.deadline, request.reason)
+  }
 }

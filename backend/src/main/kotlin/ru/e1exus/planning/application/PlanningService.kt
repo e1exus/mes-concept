@@ -1,21 +1,25 @@
 package ru.e1exus.planning.application
 
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import reactor.core.publisher.Flux
+import reactor.core.publisher.Mono
+import ru.e1exus.common.application.orNotFound
 import ru.e1exus.common.domain.ConflictException
-import ru.e1exus.common.domain.NotFoundException
 import ru.e1exus.employee.application.port.EmployeeRepository
 import ru.e1exus.employee.application.port.SessionConflictPort
 import ru.e1exus.history.application.port.EventRepository
 import ru.e1exus.order.application.port.OrderRepository
 import ru.e1exus.planning.application.port.ExecutionRepository
+import ru.e1exus.planning.application.port.ExecutionResultRepository
+import ru.e1exus.planning.domain.Execution
 import ru.e1exus.planning.domain.ExecutionDetails
 import ru.e1exus.planning.domain.ExecutionStatus
 import ru.e1exus.work.application.port.WorkRepository
+import ru.e1exus.work.domain.Work
 import java.time.LocalDate
 import java.time.LocalTime
-import ru.e1exus.planning.application.port.ExecutionResultRepository
-import org.slf4j.LoggerFactory
 
 @Service
 class PlanningService(
@@ -36,188 +40,141 @@ class PlanningService(
     start: LocalTime,
     end: LocalTime,
     participantIds: List<Long>
-  ): ExecutionDetails {
-    val work = works.find(workId) ?: throw NotFoundException("Работа не найдена")
-    val order = orders.find(work.orderId) ?: throw NotFoundException("Заказ не найден")
+  ): Mono<ExecutionDetails> =
+    lockOpenWork(workId).flatMap { work ->
+      if (end <= start) throw ConflictException("Время окончания должно быть позже начала")
+      if (participantIds.distinct().size != participantIds.size) throw ConflictException("Сотрудники не должны повторяться")
+      if (participantIds.size < work.minParticipants) throw ConflictException("Недостаточно участников для работы")
 
-    if (order.isClosed() || work.isClosed()) {
-      throw ConflictException("Для закрытой работы нельзя предложить выполнение")
-    }
+      val checkParticipants = Flux.fromIterable(participantIds.sorted()).concatMap { employeeId ->
+        employees.findForUpdate(employeeId).orNotFound("Сотрудник $employeeId не найден")
+          .then(checkAvailability(employeeId, date, start, end))
+      }.then()
 
-    if (end <= start) {
-      throw ConflictException("Время окончания должно быть позже начала")
-    }
+      employees.find(creatorId).orNotFound("Инициатор не найден")
+        .then(checkParticipants)
+        .then(executions.create(workId, creatorId, date, start, end))
+        .flatMap { id ->
+          Flux.fromIterable(participantIds).concatMap { employeeId ->
+            executions.addParticipant(id, employeeId, true.takeIf { employeeId == creatorId })
+          }.then(events.save("EXECUTION_PROPOSED", "Предложено выполнение $id", work.orderId, workId))
+            .then(agreeIfReady(id, work))
+            .then(get(id))
+        }
+    }.doOnNext { logger.info("Предложена сессия id={}, workId={}, участников={}", it.execution.id, workId, participantIds.size) }
 
-    if (participantIds.distinct().size != participantIds.size) {
-      throw ConflictException("Сотрудники не должны повторяться")
-    }
+  fun get(id: Long) = executions.find(id).orNotFound("Выполнение не найдено").flatMap(::details)
 
-    if (participantIds.size < work.minParticipants) {
-      throw ConflictException("Недостаточно участников для работы")
-    }
-
-    employees.find(creatorId) ?: throw NotFoundException("Инициатор не найден")
-
-    participantIds.sorted().forEach { employeeId ->
-      employees.findForUpdate(employeeId)
-        ?: throw NotFoundException("Сотрудник $employeeId не найден")
-
-      checkAvailability(employeeId, date, start, end)
-    }
-
-    val id = executions.create(workId, creatorId, date, start, end)
-
-    participantIds.forEach { employeeId ->
-      executions.addParticipant(
-        id,
-        employeeId,
-        if (employeeId == creatorId) true else null
-      )
-    }
-
-    events.save("EXECUTION_PROPOSED", "Предложено выполнение $id", work.orderId, workId)
-
-    logger.info(
-      "Предложена сессия id={}, workId={}, участников={}",
-      id,
-      workId,
-      participantIds.size
-    )
-
-    agreeIfReady(id)
-    return get(id)
-  }
-
-  fun get(id: Long): ExecutionDetails {
-    val execution = executions.find(id) ?: throw NotFoundException("Выполнение не найдено")
-    return ExecutionDetails(execution, executions.findParticipants(id))
-  }
-
-  fun list(workId: Long): List<ExecutionDetails> {
-    works.find(workId) ?: throw NotFoundException("Работа не найдена")
-    return executions.findByWork(workId).map { get(it.id) }
-  }
+  fun list(workId: Long) =
+    works.find(workId).orNotFound("Работа не найдена")
+      .then(executions.findByWork(workId).collectList())
+      .flatMapMany { Flux.fromIterable(it).concatMap(::details) }
 
   @Transactional
-  fun respond(id: Long, employeeId: Long, accepted: Boolean): ExecutionDetails {
-    val initial = executions.find(id) ?: throw NotFoundException("Выполнение не найдено")
-    val participantIds = executions.findParticipants(id).map { it.employeeId }
+  fun respond(id: Long, employeeId: Long, accepted: Boolean): Mono<ExecutionDetails> =
+    executions.find(id).orNotFound("Выполнение не найдено").then(executions.findParticipants(id).collectList())
+      .flatMap { participants ->
+        Flux.fromIterable(participants).concatMap {
+          employees.findForUpdate(it.employeeId).orNotFound("Сотрудник не найден")
+        }.then(lockExecution(id))
+      }.flatMap { execution ->
+        if (execution.status != ExecutionStatus.PROPOSED) {
+          throw ConflictException("На это выполнение больше нельзя ответить")
+        }
 
-    participantIds.sorted().forEach { employee ->
-      employees.findForUpdate(employee)
-        ?: throw NotFoundException("Сотрудник не найден")
-    }
+        executions.findParticipants(id).collectList().flatMap { participants ->
+          val participant = participants.find { it.employeeId == employeeId }
+            ?: throw ConflictException("Сотрудник не приглашён")
+          if (participant.accepted != null) throw ConflictException("Сотрудник уже ответил на приглашение")
 
-    val execution = executions.findForUpdate(id)
-      ?: throw NotFoundException("Выполнение не найдено")
+          if (accepted) {
+            acceptInvitation(execution, employeeId, participants.map { it.employeeId })
+          } else {
+            executions.respond(id, employeeId, false).then(cancelExecution(execution, "Участник отказался"))
+          }
+        }
+      }.then(get(id))
 
-    if (execution.status != ExecutionStatus.PROPOSED) {
-      throw ConflictException("На это выполнение больше нельзя ответить")
-    }
-
-    val participant = executions.findParticipants(id).find { it.employeeId == employeeId }
-      ?: throw ConflictException("Сотрудник не приглашён")
-
-    if (participant.accepted != null) {
-      throw ConflictException("Сотрудник уже ответил на приглашение")
-    }
-
-    if (!accepted) {
-      executions.respond(id, employeeId, false)
-      logger.info("Сотрудник id={} отказался от сессии id={}", employeeId, id)
-      cancelExecution(id, "Участник отказался")
-    } else {
-      participantIds.forEach { employee ->
-        checkAvailability(employee, execution.date, execution.startTime, execution.endTime)
+  @Transactional
+  fun cancel(id: Long, reason: String): Mono<ExecutionDetails> =
+    lockExecution(id).flatMap { execution ->
+      if (execution.status == ExecutionStatus.CANCELLED) throw ConflictException("Выполнение уже отменено")
+      results.findByExecution(id).hasElement().flatMap { hasResult ->
+        if (hasResult) throw ConflictException("Нельзя отменить выполнение с сохранённым отчётом")
+        cancelExecution(execution, reason)
       }
-
-      executions.respond(id, employeeId, true)
-      logger.info("Сотрудник id={} принял приглашение на сессию id={}", employeeId, id)
-
-      events.save("INVITATION_ACCEPTED", "Сотрудник $employeeId принял приглашение", null, execution.workId)
-      agreeIfReady(id)
-    }
-
-    return get(id)
-  }
+    }.then(get(id))
 
   @Transactional
-  fun cancel(id: Long, reason: String): ExecutionDetails {
-    val execution = executions.findForUpdate(id)
-      ?: throw NotFoundException("Выполнение не найдено")
+  override fun cancelUnavailable(employeeId: Long): Mono<Void> =
+    executions.findAgreedByEmployee(employeeId).collectList().flatMap { sessions ->
+      Flux.fromIterable(sessions).concatMap { session ->
+        available(employeeId, session.date, session.startTime, session.endTime).flatMap { isAvailable ->
+          if (isAvailable) return@flatMap Mono.empty<Void>()
 
-    if (execution.status == ExecutionStatus.CANCELLED) {
-      throw ConflictException("Выполнение уже отменено")
+          lockExecution(session.id).flatMap { locked ->
+            if (locked.status == ExecutionStatus.AGREED) {
+              cancelExecution(locked, "Изменилась доступность сотрудника $employeeId")
+            } else Mono.empty<Void>()
+          }
+        }
+      }.then()
     }
 
-    if (results.findByExecution(id) != null) {
-      throw ConflictException("Нельзя отменить выполнение с сохранённым отчётом")
-    }
+  private fun details(execution: Execution) =
+    executions.findParticipants(execution.id).collectList().map { ExecutionDetails(execution, it) }
 
-    cancelExecution(id, reason)
-    return get(id)
-  }
+  private fun lockExecution(id: Long) = executions.findForUpdate(id).orNotFound("Выполнение не найдено")
 
-  @Transactional
-  override fun cancelUnavailable(employeeId: Long) {
-    val sessions = executions.findAgreedByEmployee(employeeId)
-
-    sessions.forEach { session ->
-      val available = employees.findAvailabilityByDate(employeeId, session.date).any {
-        it.startTime <= session.startTime && it.endTime >= session.endTime
-      }
-
-      if (!available) {
-        val locked = executions.findForUpdate(session.id)
-
-        if (locked?.status == ExecutionStatus.AGREED) {
-          cancelExecution(session.id, "Изменилась доступность сотрудника $employeeId")
+  private fun lockOpenWork(id: Long): Mono<Work> =
+    works.find(id).orNotFound("Работа не найдена").flatMap { work ->
+      orders.findForUpdate(work.orderId).orNotFound("Заказ не найден").flatMap { order ->
+        works.findForUpdate(id).orNotFound("Работа не найдена").map { lockedWork ->
+          if (order.isClosed() || lockedWork.isClosed()) {
+            throw ConflictException("Для закрытой работы нельзя предложить выполнение")
+          }
+          lockedWork
         }
       }
     }
+
+  private fun available(employeeId: Long, date: LocalDate, start: LocalTime, end: LocalTime) =
+    employees.findAvailabilityByDate(employeeId, date).collectList()
+      .map { intervals -> intervals.any { it.startTime <= start && it.endTime >= end } }
+
+  private fun checkAvailability(employeeId: Long, date: LocalDate, start: LocalTime, end: LocalTime): Mono<Void> =
+    available(employeeId, date, start, end).flatMap { isAvailable ->
+      if (!isAvailable) throw ConflictException("Сотрудник $employeeId недоступен в указанное время")
+      executions.hasConflict(employeeId, date, start, end)
+    }.doOnNext { conflict ->
+      if (conflict) throw ConflictException("У сотрудника $employeeId уже есть согласованное выполнение")
+    }.then()
+
+  private fun acceptInvitation(execution: Execution, employeeId: Long, participantIds: List<Long>): Mono<Void> {
+    val id = execution.id
+    return Flux.fromIterable(participantIds).concatMap {
+      checkAvailability(it, execution.date, execution.startTime, execution.endTime)
+    }.then(executions.respond(id, employeeId, true))
+      .then(events.save("INVITATION_ACCEPTED", "Сотрудник $employeeId принял приглашение", null, execution.workId))
+      .then(works.find(execution.workId).orNotFound("Работа не найдена"))
+      .flatMap { agreeIfReady(id, it) }
+      .doOnSuccess { logger.info("Сотрудник id={} принял приглашение на сессию id={}", employeeId, id) }
   }
 
-  private fun checkAvailability(
-    employeeId: Long,
-    date: LocalDate,
-    start: LocalTime,
-    end: LocalTime
-  ) {
-    val available = employees.findAvailabilityByDate(employeeId, date).any {
-      it.startTime <= start && it.endTime >= end
-    }
-
-    if (!available) {
-      throw ConflictException("Сотрудник $employeeId недоступен в указанное время")
-    }
-
-    if (executions.hasConflict(employeeId, date, start, end)) {
-      throw ConflictException("У сотрудника $employeeId уже есть согласованное выполнение")
-    }
-  }
-
-  private fun agreeIfReady(id: Long) {
-    val execution = executions.find(id) ?: return
-    val participants = executions.findParticipants(id)
-    val work = works.find(execution.workId) ?: return
-
-    if (participants.size >= work.minParticipants && participants.all { it.accepted == true }) {
+  private fun agreeIfReady(id: Long, work: Work): Mono<Void> =
+    executions.findParticipants(id).collectList().flatMap { participants ->
+      if (participants.size < work.minParticipants || participants.any { it.accepted != true }) {
+        return@flatMap Mono.empty<Void>()
+      }
       executions.updateStatus(id, ExecutionStatus.AGREED)
-      events.save("EXECUTION_AGREED", "Выполнение $id согласовано", work.orderId, work.id)
-      logger.info("Сессия id={} согласована, workId={}", id, work.id)
+        .then(events.save("EXECUTION_AGREED", "Выполнение $id согласовано", work.orderId, work.id))
+        .doOnSuccess { logger.info("Сессия id={} согласована, workId={}", id, work.id) }
     }
-  }
 
-  private fun cancelExecution(id: Long, reason: String) {
-    val execution = executions.find(id) ?: return
-    executions.updateStatus(id, ExecutionStatus.CANCELLED, reason)
-    val work = works.find(execution.workId) ?: return
-    events.save("EXECUTION_CANCELLED", "Выполнение $id отменено: $reason", work.orderId, work.id)
-
-    logger.warn(
-      "Сессия id={} отменена, workId={}",
-      id,
-      work.id
-    )
-  }
+  private fun cancelExecution(execution: Execution, reason: String): Mono<Void> =
+    works.find(execution.workId).orNotFound("Работа не найдена").flatMap { work ->
+      executions.updateStatus(execution.id, ExecutionStatus.CANCELLED, reason)
+        .then(events.save("EXECUTION_CANCELLED", "Выполнение ${execution.id} отменено: $reason", work.orderId, work.id))
+        .doOnSuccess { logger.warn("Сессия id={} отменена, workId={}", execution.id, work.id) }
+    }
 }

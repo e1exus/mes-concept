@@ -6,15 +6,15 @@ import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.tags.Tag
-import jakarta.validation.Valid
-import jakarta.validation.constraints.Positive
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.*
+import reactor.core.publisher.Mono
+import ru.e1exus.common.presentation.validateInput
 import ru.e1exus.planning.application.ExecutionResultService
+import ru.e1exus.planning.domain.ExecutionResult
 import ru.e1exus.planning.domain.ResultType
 
 data class SubmitResultRequest(
-  @field:Positive
   @field:Schema(description = "Сотрудник, отправляющий отчёт", example = "1")
   val employeeId: Long,
 
@@ -54,10 +54,11 @@ class ExecutionResultController(
   fun submit(
     @Parameter(description = "Идентификатор сессии")
     @PathVariable id: Long,
-    @Valid @RequestBody request: SubmitResultRequest
-  ) = service.submit(
-    id, request.employeeId, request.result, request.report, request.reason
-  )
+    @RequestBody request: SubmitResultRequest
+  ): Mono<ExecutionResult> {
+    validateInput(request.employeeId > 0, "employeeId: укажите положительный идентификатор")
+    return service.submit(id, request.employeeId, request.result, request.report, request.reason)
+  }
 
   @GetMapping("/{id}/result")
   @Operation(

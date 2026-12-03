@@ -1,14 +1,15 @@
 package ru.e1exus.order.application
 
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import reactor.core.publisher.Mono
+import ru.e1exus.common.application.orNotFound
 import ru.e1exus.common.domain.ConflictException
-import ru.e1exus.common.domain.NotFoundException
 import ru.e1exus.history.application.port.EventRepository
 import ru.e1exus.order.application.port.OrderRepository
 import ru.e1exus.order.domain.Order
 import java.time.LocalDate
-import org.slf4j.LoggerFactory
 
 @Service
 class OrderService(
@@ -18,60 +19,27 @@ class OrderService(
   private val logger = LoggerFactory.getLogger(OrderService::class.java)
 
   @Transactional
-  fun create(
-    source: String,
-    model: String,
-    configuration: String,
-    description: String?,
-    deadline: LocalDate
-  ): Order {
-    val id = orders.create(source, model, configuration, description, deadline)
+  fun create(source: String, model: String, configuration: String, description: String?, deadline: LocalDate): Mono<Order> =
+    orders.create(source, model, configuration, description, deadline).flatMap { id ->
+      events.save("ORDER_CREATED", "Создан заказ", id).then(get(id))
+    }.doOnNext { logger.info("Создан заказ id={}", it.id) }
 
-    events.save("ORDER_CREATED", "Создан заказ", id)
+  fun get(id: Long) = orders.find(id).orNotFound("Заказ не найден")
 
-    logger.info("Создан заказ id={}", id)
-
-    return get(id)
-  }
-
-  fun get(id: Long): Order =
-    orders.find(id) ?: throw NotFoundException("Заказ не найден")
-
-  fun list(): List<Order> = orders.findAll()
+  fun list() = orders.findAll()
 
   @Transactional
-  fun update(
-    id: Long,
-    configuration: String,
-    description: String?,
-    deadline: LocalDate,
-    reason: String?
-  ): Order {
-    val order = orders.findForUpdate(id)
-      ?: throw NotFoundException("Заказ не найден")
+  fun update(id: Long, configuration: String, description: String?, deadline: LocalDate, reason: String?): Mono<Order> =
+    orders.findForUpdate(id).orNotFound("Заказ не найден").flatMap { order ->
+      if (order.isClosed()) throw ConflictException("Закрытый заказ нельзя изменять")
+      val deadlineChanged = order.deadline != deadline
+      if (deadlineChanged && reason.isNullOrBlank()) {
+        throw ConflictException("Для изменения срока укажите причину")
+      }
 
-    if (order.isClosed()) {
-      throw ConflictException("Закрытый заказ нельзя изменять")
+      orders.update(id, configuration, description, deadline)
+        .then(events.save("ORDER_UPDATED", "Изменён заказ. Причина изменения срока: ${reason ?: "не менялся"}", id))
+        .then(get(id))
+        .doOnNext { logger.info("Изменён заказ id={}, срокИзменён={}", id, deadlineChanged) }
     }
-
-    if (order.deadline != deadline && reason.isNullOrBlank()) {
-      throw ConflictException("Для изменения срока укажите причину")
-    }
-
-    orders.update(id, configuration, description, deadline)
-
-    events.save(
-      "ORDER_UPDATED",
-      "Изменён заказ. Причина изменения срока: ${reason ?: "не менялся"}",
-      id
-    )
-
-    logger.info(
-      "Изменён заказ id={}, срокИзменён={}",
-      id,
-      order.deadline != deadline
-    )
-
-    return get(id)
-  }
 }

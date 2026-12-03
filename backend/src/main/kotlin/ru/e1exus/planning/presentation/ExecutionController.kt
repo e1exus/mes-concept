@@ -6,51 +6,42 @@ import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.tags.Tag
-import jakarta.validation.Valid
-import jakarta.validation.constraints.NotBlank
-import jakarta.validation.constraints.NotEmpty
-import jakarta.validation.constraints.NotNull
-import jakarta.validation.constraints.Positive
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.*
+import reactor.core.publisher.Mono
+import ru.e1exus.common.domain.InvalidInputException
+import ru.e1exus.common.presentation.validateInput
 import ru.e1exus.planning.application.PlanningService
+import ru.e1exus.planning.domain.ExecutionDetails
 import java.time.LocalDate
 import java.time.LocalTime
 
 data class ProposeExecutionRequest(
-  @field:Positive
   @field:Schema(description = "Идентификатор инициатора", example = "1")
   val creatorId: Long,
 
-  @field:NotNull
   @field:Schema(description = "Дата выполнения", example = "2026-10-23")
-  val date: LocalDate?,
+  val date: LocalDate,
 
-  @field:NotNull
   @field:Schema(description = "Время начала", example = "10:00")
-  val startTime: LocalTime?,
+  val startTime: LocalTime,
 
-  @field:NotNull
   @field:Schema(description = "Время окончания", example = "12:00")
-  val endTime: LocalTime?,
+  val endTime: LocalTime,
 
-  @field:NotEmpty
   @field:Schema(description = "Идентификаторы приглашённых сотрудников", example = "[1, 2]")
   val participantIds: List<Long>
 )
 
 data class ExecutionResponseRequest(
-  @field:Positive
   @field:Schema(description = "Идентификатор отвечающего сотрудника", example = "2")
   val employeeId: Long,
 
-  @field:NotNull
   @field:Schema(description = "true — принять приглашение, false — отказаться", example = "true")
   val accepted: Boolean?
 )
 
 data class CancelExecutionRequest(
-  @field:NotBlank
   @field:Schema(description = "Причина отмены", example = "Изменились производственные планы")
   val reason: String
 )
@@ -77,11 +68,12 @@ class ExecutionController(
   fun propose(
     @Parameter(description = "Идентификатор работы")
     @PathVariable workId: Long,
-    @Valid @RequestBody request: ProposeExecutionRequest
-  ) = service.propose(
-    workId, request.creatorId, request.date!!,
-    request.startTime!!, request.endTime!!, request.participantIds
-  )
+    @RequestBody request: ProposeExecutionRequest
+  ): Mono<ExecutionDetails> {
+    validateInput(request.creatorId > 0, "creatorId: укажите положительный идентификатор")
+    validateInput(request.participantIds.isNotEmpty(), "participantIds: укажите участников")
+    return service.propose(workId, request.creatorId, request.date, request.startTime, request.endTime, request.participantIds)
+  }
 
   @GetMapping("/api/works/{workId}/executions")
   @Operation(summary = "Получить выполнения работы", description = "Возвращает предложения и согласованные или отменённые сессии.")
@@ -121,8 +113,12 @@ class ExecutionController(
   fun respond(
     @Parameter(description = "Идентификатор выполнения")
     @PathVariable id: Long,
-    @Valid @RequestBody request: ExecutionResponseRequest
-  ) = service.respond(id, request.employeeId, request.accepted!!)
+    @RequestBody request: ExecutionResponseRequest
+  ): Mono<ExecutionDetails> {
+    validateInput(request.employeeId > 0, "employeeId: укажите положительный идентификатор")
+    val accepted = request.accepted ?: throw InvalidInputException("accepted: укажите ответ на приглашение")
+    return service.respond(id, request.employeeId, accepted)
+  }
 
   @PostMapping("/api/executions/{id}/cancel")
   @Operation(summary = "Отменить выполнение", description = "Отменяет предложение или согласованную сессию с обязательной причиной. Состояние работы не меняется.")
@@ -136,6 +132,9 @@ class ExecutionController(
   fun cancel(
     @Parameter(description = "Идентификатор выполнения")
     @PathVariable id: Long,
-    @Valid @RequestBody request: CancelExecutionRequest
-  ) = service.cancel(id, request.reason)
+    @RequestBody request: CancelExecutionRequest
+  ): Mono<ExecutionDetails> {
+    validateInput(request.reason.isNotBlank(), "reason: укажите причину отмены")
+    return service.cancel(id, request.reason)
+  }
 }

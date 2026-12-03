@@ -1,12 +1,14 @@
 spring:
   application:
     name: boat-production
-  datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/boatproduction}
+  r2dbc:
+    url: ${DB_R2DBC_URL:r2dbc:postgresql://localhost:5432/boatproduction}
     username: ${DB_USER:boat}
     password: ${DB_PASSWORD:boat_dev_password}
   flyway:
-    enabled: true
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/boatproduction}
+    user: ${DB_USER:boat}
+    password: ${DB_PASSWORD:boat_dev_password}
 
 server:
   port: 8080

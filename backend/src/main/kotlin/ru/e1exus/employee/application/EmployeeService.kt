@@ -1,17 +1,19 @@
 package ru.e1exus.employee.application
 
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import reactor.core.publisher.Mono
+import ru.e1exus.common.application.orNotFound
 import ru.e1exus.common.domain.ConflictException
 import ru.e1exus.common.domain.NotFoundException
 import ru.e1exus.employee.application.port.EmployeeRepository
+import ru.e1exus.employee.application.port.SessionConflictPort
 import ru.e1exus.employee.domain.Availability
 import ru.e1exus.employee.domain.Employee
 import ru.e1exus.history.application.port.EventRepository
 import java.time.LocalDate
 import java.time.LocalTime
-import ru.e1exus.employee.application.port.SessionConflictPort
-import org.slf4j.LoggerFactory
 
 @Service
 class EmployeeService(
@@ -22,141 +24,79 @@ class EmployeeService(
   private val logger = LoggerFactory.getLogger(EmployeeService::class.java)
 
   @Transactional
-  fun create(name: String): Employee {
-    val id = employees.create(name)
-    events.save("EMPLOYEE_CREATED", "Создан сотрудник: $name")
-    logger.info("Создан сотрудник id={}", id)
-    return get(id)
-  }
+  fun create(name: String): Mono<Employee> =
+    employees.create(name).flatMap { id ->
+      events.save("EMPLOYEE_CREATED", "Создан сотрудник: $name").then(get(id))
+    }.doOnNext { logger.info("Создан сотрудник id={}", it.id) }
 
-  fun get(id: Long): Employee =
-    employees.find(id) ?: throw NotFoundException("Сотрудник не найден")
+  fun get(id: Long) = employees.find(id).orNotFound("Сотрудник не найден")
 
-  fun list(): List<Employee> = employees.findAll()
+  fun list() = employees.findAll()
 
-  fun listAvailability(employeeId: Long): List<Availability> {
-    get(employeeId)
-    return employees.findAvailabilityByEmployee(employeeId)
-  }
+  fun listAvailability(employeeId: Long) =
+    get(employeeId).thenMany(employees.findAvailabilityByEmployee(employeeId))
 
   @Transactional
-  fun addAvailability(
-    employeeId: Long,
-    date: LocalDate,
-    start: LocalTime,
-    end: LocalTime
-  ): Availability {
-    lockEmployee(employeeId)
-    validateInterval(start, end)
-    checkOverlap(employeeId, date, start, end)
-
-    val id = employees.addAvailability(employeeId, date, start, end)
-    conflicts.cancelUnavailable(employeeId)
-    events.save("AVAILABILITY_CREATED", "Добавлена доступность сотрудника $employeeId: $date $start–$end")
-    logger.info(
-      "Добавлена доступность id={}, employeeId={}, date={}, start={}, end={}",
-      id, employeeId, date, start, end
-    )
-
-    return employees.findAvailability(id)!!
-  }
+  fun addAvailability(employeeId: Long, date: LocalDate, start: LocalTime, end: LocalTime): Mono<Availability> =
+    lockEmployee(employeeId).flatMap {
+      checkInterval(employeeId, date, start, end).then(employees.addAvailability(employeeId, date, start, end))
+    }.flatMap { id ->
+      conflicts.cancelUnavailable(employeeId)
+        .then(events.save("AVAILABILITY_CREATED", "Добавлена доступность сотрудника $employeeId: $date $start–$end"))
+        .then(getAvailability(id))
+    }.doOnNext { logger.info("Добавлена доступность id={}, employeeId={}", it.id, employeeId) }
 
   @Transactional
-  fun updateAvailability(
-    employeeId: Long,
-    intervalId: Long,
-    date: LocalDate,
-    start: LocalTime,
-    end: LocalTime
-  ): Availability {
-    lockEmployee(employeeId)
-
-    val interval = employees.findAvailability(intervalId)
-      ?: throw NotFoundException("Интервал не найден")
-
-    if (interval.employeeId != employeeId) {
-      throw NotFoundException("Интервал не найден у этого сотрудника")
-    }
-
-    validateInterval(start, end)
-    checkOverlap(employeeId, date, start, end, intervalId)
-
-    employees.updateAvailability(intervalId, date, start, end)
-    conflicts.cancelUnavailable(employeeId)
-    events.save(
-      "AVAILABILITY_UPDATED",
-      "Изменена доступность сотрудника $employeeId: ${interval.date} ${interval.startTime}–${interval.endTime} → $date $start–$end"
-    )
-
-    logger.info(
-      "Изменена доступность id={}, employeeId={}, date={}, start={}, end={}",
-      intervalId, employeeId, date, start, end
-    )
-
-    return employees.findAvailability(intervalId)!!
-  }
+  fun updateAvailability(employeeId: Long, intervalId: Long, date: LocalDate, start: LocalTime, end: LocalTime): Mono<Availability> =
+    lockEmployee(employeeId).then(getAvailability(intervalId, employeeId)).flatMap { interval ->
+      checkInterval(employeeId, date, start, end, intervalId)
+        .then(employees.updateAvailability(intervalId, date, start, end))
+        .then(conflicts.cancelUnavailable(employeeId))
+        .then(events.save(
+          "AVAILABILITY_UPDATED",
+          "Изменена доступность сотрудника $employeeId: ${interval.date} ${interval.startTime}–${interval.endTime} → $date $start–$end"
+        ))
+        .then(getAvailability(intervalId))
+    }.doOnNext { logger.info("Изменена доступность id={}, employeeId={}", intervalId, employeeId) }
 
   @Transactional
-  fun deleteAvailability(employeeId: Long, intervalId: Long) {
-    lockEmployee(employeeId)
+  fun deleteAvailability(employeeId: Long, intervalId: Long): Mono<Void> =
+    lockEmployee(employeeId).then(getAvailability(intervalId, employeeId)).flatMap { interval ->
+      employees.deleteAvailability(intervalId)
+        .then(conflicts.cancelUnavailable(employeeId))
+        .then(events.save(
+          "AVAILABILITY_DELETED",
+          "Удалена доступность сотрудника $employeeId: ${interval.date} ${interval.startTime}–${interval.endTime}"
+        ))
+    }.doOnSuccess { logger.warn("Удалена доступность id={}, employeeId={}", intervalId, employeeId) }
 
-    val interval = employees.findAvailability(intervalId)
-      ?: throw NotFoundException("Интервал не найден")
-
-    if (interval.employeeId != employeeId) {
-      throw NotFoundException("Интервал не найден у этого сотрудника")
+  fun isAvailable(employeeId: Long, date: LocalDate, start: LocalTime, end: LocalTime): Mono<Boolean> =
+    get(employeeId).flatMap {
+      validateInterval(start, end)
+      employees.findAvailabilityByDate(employeeId, date).any { it.startTime <= start && it.endTime >= end }
     }
 
-    employees.deleteAvailability(intervalId)
-    conflicts.cancelUnavailable(employeeId)
-    events.save(
-      "AVAILABILITY_DELETED",
-      "Удалена доступность сотрудника $employeeId: ${interval.date} ${interval.startTime}–${interval.endTime}"
-    )
+  private fun lockEmployee(id: Long) = employees.findForUpdate(id).orNotFound("Сотрудник не найден")
 
-    logger.warn(
-      "Удалена доступность id={}, employeeId={}",
-      intervalId, employeeId
-    )
-  }
+  private fun getAvailability(id: Long) = employees.findAvailability(id).orNotFound("Интервал не найден")
 
-  fun isAvailable(
-    employeeId: Long,
-    date: LocalDate,
-    start: LocalTime,
-    end: LocalTime
-  ): Boolean {
-    get(employeeId)
-    validateInterval(start, end)
-
-    return employees.findAvailabilityByDate(employeeId, date).any {
-      it.startTime <= start && it.endTime >= end
+  private fun getAvailability(id: Long, employeeId: Long) =
+    getAvailability(id).map { interval ->
+      if (interval.employeeId != employeeId) throw NotFoundException("Интервал не найден у этого сотрудника")
+      interval
     }
-  }
-
-  private fun lockEmployee(id: Long) {
-    employees.findForUpdate(id) ?: throw NotFoundException("Сотрудник не найден")
-  }
 
   private fun validateInterval(start: LocalTime, end: LocalTime) {
-    if (end <= start) {
-      throw ConflictException("Время окончания должно быть позже начала")
-    }
+    if (end <= start) throw ConflictException("Время окончания должно быть позже начала")
   }
 
-  private fun checkOverlap(
-    employeeId: Long,
-    date: LocalDate,
-    start: LocalTime,
-    end: LocalTime,
-    excludeId: Long? = null
-  ) {
-    val overlaps = employees.findAvailabilityByDate(employeeId, date).any {
-      it.id != excludeId && start < it.endTime && end > it.startTime
-    }
-
-    if (overlaps) {
-      throw ConflictException("Интервал пересекается с существующей доступностью")
+  private fun checkInterval(employeeId: Long, date: LocalDate, start: LocalTime, end: LocalTime, excludeId: Long? = null): Mono<Void> {
+    validateInterval(start, end)
+    return employees.findAvailabilityByDate(employeeId, date).collectList().flatMap { intervals ->
+      if (intervals.any { it.id != excludeId && start < it.endTime && end > it.startTime }) {
+        throw ConflictException("Интервал пересекается с существующей доступностью")
+      }
+      Mono.empty()
     }
   }
 }
