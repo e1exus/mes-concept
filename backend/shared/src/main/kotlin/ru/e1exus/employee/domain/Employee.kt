@@ -5,7 +5,7 @@ import java.time.LocalTime
 
 data class Employee(
   val id: Long,
-  val name: String
+  val name: String,
 )
 
 data class Availability(
@@ -13,5 +13,5 @@ data class Availability(
   val employeeId: Long,
   val date: LocalDate,
   val startTime: LocalTime,
-  val endTime: LocalTime
+  val endTime: LocalTime,
 )

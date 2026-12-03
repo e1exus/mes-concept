@@ -7,7 +7,7 @@ enum class OrderStatus {
   NOT_STARTED,
   ACTIVE,
   COMPLETED,
-  CANCELLED
+  CANCELLED,
 }
 
 data class Order(
@@ -19,7 +19,7 @@ data class Order(
   val deadline: LocalDate,
   val status: OrderStatus,
   val customerAccepted: Boolean,
-  val cancelReason: String?
+  val cancelReason: String?,
 ) {
   fun isClosed() = status == OrderStatus.COMPLETED || status == OrderStatus.CANCELLED
 }

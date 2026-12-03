@@ -1,6 +1,7 @@
-.gradle
-.idea
-build
+**/.gradle
+**/.idea
+**/.kotlin
+**/build
 .git
 .env
-*.iml
+**/*.iml

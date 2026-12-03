@@ -9,7 +9,7 @@ interface EventRepository {
     type: String,
     details: String,
     orderId: Long? = null,
-    workId: Long? = null
+    workId: Long? = null,
   ): Mono<Void>
 
   fun findByOrder(orderId: Long): Flux<HistoryEvent>

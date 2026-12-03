@@ -6,7 +6,7 @@ import java.time.LocalTime
 enum class ExecutionStatus {
   PROPOSED,
   AGREED,
-  CANCELLED
+  CANCELLED,
 }
 
 data class Execution(
@@ -17,16 +17,16 @@ data class Execution(
   val startTime: LocalTime,
   val endTime: LocalTime,
   val status: ExecutionStatus,
-  val cancelReason: String?
+  val cancelReason: String?,
 )
 
 data class ExecutionParticipant(
   val executionId: Long,
   val employeeId: Long,
-  val accepted: Boolean?
+  val accepted: Boolean?,
 )
 
 data class ExecutionDetails(
   val execution: Execution,
-  val participants: List<ExecutionParticipant>
+  val participants: List<ExecutionParticipant>,
 )

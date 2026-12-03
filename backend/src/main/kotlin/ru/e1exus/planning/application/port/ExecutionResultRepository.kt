@@ -11,6 +11,6 @@ interface ExecutionResultRepository {
     employeeId: Long,
     result: ResultType,
     report: String?,
-    reason: String?
+    reason: String?,
   ): Mono<Void>
 }

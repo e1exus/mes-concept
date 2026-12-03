@@ -5,7 +5,7 @@ import java.time.OffsetDateTime
 enum class ResultType {
   NOT_STARTED,
   WORKED,
-  COMPLETED
+  COMPLETED,
 }
 
 data class ExecutionResult(
@@ -15,5 +15,5 @@ data class ExecutionResult(
   val result: ResultType,
   val report: String?,
   val reason: String?,
-  val createdAt: OffsetDateTime
+  val createdAt: OffsetDateTime,
 )

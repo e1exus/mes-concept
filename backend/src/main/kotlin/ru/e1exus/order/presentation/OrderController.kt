@@ -7,7 +7,14 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.tags.Tag
 import org.springframework.http.HttpStatus
-import org.springframework.web.bind.annotation.*
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.ResponseStatus
+import org.springframework.web.bind.annotation.RestController
 import reactor.core.publisher.Mono
 import ru.e1exus.common.presentation.validateInput
 import ru.e1exus.order.application.OrderService
@@ -28,7 +35,7 @@ data class CreateOrderRequest(
   val description: String? = null,
 
   @field:Schema(description = "Срок изготовления", example = "2026-12-20")
-  val deadline: LocalDate
+  val deadline: LocalDate,
 )
 
 data class UpdateOrderRequest(
@@ -42,24 +49,26 @@ data class UpdateOrderRequest(
   val deadline: LocalDate,
 
   @field:Schema(description = "Причина изменения срока, обязательна при его изменении")
-  val reason: String? = null
+  val reason: String? = null,
 )
 
 @RestController
 @RequestMapping("/api/orders")
 @Tag(name = "Заказы", description = "Создание, просмотр и изменение производственных заказов")
 class OrderController(
-  private val service: OrderService
+  private val service: OrderService,
 ) {
 
   @PostMapping
   @ResponseStatus(HttpStatus.CREATED)
   @Operation(summary = "Создать заказ", description = "Регистрирует заказ на изготовление лодки.")
-  @ApiResponses(value = [
-    ApiResponse(responseCode = "201", description = "Заказ создан"),
-    ApiResponse(responseCode = "400", description = "Некорректные данные заказа"),
-    ApiResponse(responseCode = "500", description = "Ошибка сервера")
-  ])
+  @ApiResponses(
+    value = [
+      ApiResponse(responseCode = "201", description = "Заказ создан"),
+      ApiResponse(responseCode = "400", description = "Некорректные данные заказа"),
+      ApiResponse(responseCode = "500", description = "Ошибка сервера"),
+    ],
+  )
   fun create(@RequestBody request: CreateOrderRequest): Mono<Order> {
     validateInput(request.source.isNotBlank() && request.source.length <= 100, "source: укажите источник заказа до 100 символов")
     validateInput(request.boatModel.isNotBlank() && request.boatModel.length <= 200, "boatModel: укажите модель лодки до 200 символов")
@@ -69,34 +78,40 @@ class OrderController(
 
   @GetMapping
   @Operation(summary = "Список заказов", description = "Возвращает все заказы, включая завершённые и отменённые.")
-  @ApiResponses(value = [
-    ApiResponse(responseCode = "200", description = "Список получен"),
-    ApiResponse(responseCode = "500", description = "Ошибка сервера")
-  ])
+  @ApiResponses(
+    value = [
+      ApiResponse(responseCode = "200", description = "Список получен"),
+      ApiResponse(responseCode = "500", description = "Ошибка сервера"),
+    ],
+  )
   fun list() = service.list()
 
   @GetMapping("/{id}")
   @Operation(summary = "Получить заказ")
-  @ApiResponses(value = [
-    ApiResponse(responseCode = "200", description = "Заказ найден"),
-    ApiResponse(responseCode = "400", description = "Некорректный идентификатор"),
-    ApiResponse(responseCode = "404", description = "Заказ не найден"),
-    ApiResponse(responseCode = "500", description = "Ошибка сервера")
-  ])
+  @ApiResponses(
+    value = [
+      ApiResponse(responseCode = "200", description = "Заказ найден"),
+      ApiResponse(responseCode = "400", description = "Некорректный идентификатор"),
+      ApiResponse(responseCode = "404", description = "Заказ не найден"),
+      ApiResponse(responseCode = "500", description = "Ошибка сервера"),
+    ],
+  )
   fun get(@Parameter(description = "Идентификатор заказа") @PathVariable id: Long) = service.get(id)
 
   @PutMapping("/{id}")
   @Operation(summary = "Изменить заказ", description = "Изменяет конфигурацию, описание и срок. Изменение срока требует причины. Модель и источник менять нельзя.")
-  @ApiResponses(value = [
-    ApiResponse(responseCode = "200", description = "Заказ изменён"),
-    ApiResponse(responseCode = "400", description = "Некорректные данные"),
-    ApiResponse(responseCode = "404", description = "Заказ не найден"),
-    ApiResponse(responseCode = "409", description = "Заказ закрыт или не указана причина изменения срока"),
-    ApiResponse(responseCode = "500", description = "Ошибка сервера")
-  ])
+  @ApiResponses(
+    value = [
+      ApiResponse(responseCode = "200", description = "Заказ изменён"),
+      ApiResponse(responseCode = "400", description = "Некорректные данные"),
+      ApiResponse(responseCode = "404", description = "Заказ не найден"),
+      ApiResponse(responseCode = "409", description = "Заказ закрыт или не указана причина изменения срока"),
+      ApiResponse(responseCode = "500", description = "Ошибка сервера"),
+    ],
+  )
   fun update(
     @Parameter(description = "Идентификатор заказа") @PathVariable id: Long,
-    @RequestBody request: UpdateOrderRequest
+    @RequestBody request: UpdateOrderRequest,
   ): Mono<Order> {
     validateInput(request.configuration.isNotBlank(), "configuration: укажите конфигурацию")
     return service.update(id, request.configuration, request.description, request.deadline, request.reason)

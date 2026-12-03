@@ -16,6 +16,7 @@ interface EmployeeRepository {
   fun findAvailability(id: Long): Mono<Availability>
   fun findAvailabilityByEmployee(employeeId: Long): Flux<Availability>
   fun findAvailabilityByDate(employeeId: Long, date: LocalDate): Flux<Availability>
+  fun checkAvailability(ids: List<Long>, date: LocalDate, start: LocalTime, end: LocalTime): Mono<Map<Long, Boolean>>
   fun updateAvailability(id: Long, date: LocalDate, start: LocalTime, end: LocalTime): Mono<Void>
   fun deleteAvailability(id: Long): Mono<Void>
 }

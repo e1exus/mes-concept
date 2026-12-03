@@ -9,5 +9,5 @@ data class HistoryEvent(
   val workId: Long?,
   val actorId: Long?,
   val details: String,
-  val createdAt: OffsetDateTime
+  val createdAt: OffsetDateTime,
 )

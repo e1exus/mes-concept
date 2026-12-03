@@ -8,8 +8,7 @@ import ru.e1exus.order.application.port.OrderRepository
 @Service
 class HistoryService(
   private val orders: OrderRepository,
-  private val events: EventRepository
+  private val events: EventRepository,
 ) {
-  fun getOrderHistory(orderId: Long) =
-    orders.find(orderId).orNotFound("Заказ не найден").thenMany(events.findByOrder(orderId))
+  fun getOrderHistory(orderId: Long) = orders.find(orderId).orNotFound("Заказ не найден").thenMany(events.findByOrder(orderId))
 }

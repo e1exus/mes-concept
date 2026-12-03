@@ -6,7 +6,7 @@ enum class WorkStatus {
   NOT_STARTED,
   IN_PROGRESS,
   COMPLETED,
-  CANCELLED
+  CANCELLED,
 }
 
 data class Work(
@@ -17,7 +17,7 @@ data class Work(
   val description: String?,
   val deadline: LocalDate?,
   val minParticipants: Int,
-  val status: WorkStatus
+  val status: WorkStatus,
 ) {
   fun isClosed() = status == WorkStatus.COMPLETED || status == WorkStatus.CANCELLED
 }

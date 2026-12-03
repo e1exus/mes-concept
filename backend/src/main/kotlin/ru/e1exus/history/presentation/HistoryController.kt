@@ -15,24 +15,24 @@ import ru.e1exus.history.application.HistoryService
 @RequestMapping("/api/orders")
 @Tag(name = "История", description = "Журнал событий производственных заказов")
 class HistoryController(
-  private val service: HistoryService
+  private val service: HistoryService,
 ) {
 
   @GetMapping("/{id}/history")
   @Operation(
     summary = "Получить историю заказа",
-    description = "Возвращает события заказа и его работ в хронологическом порядке. События не удаляются при отмене."
+    description = "Возвращает события заказа и его работ в хронологическом порядке. События не удаляются при отмене.",
   )
   @ApiResponses(
     value = [
       ApiResponse(responseCode = "200", description = "История получена"),
       ApiResponse(responseCode = "400", description = "Некорректный идентификатор"),
       ApiResponse(responseCode = "404", description = "Заказ не найден"),
-      ApiResponse(responseCode = "500", description = "Ошибка сервера")
-    ]
+      ApiResponse(responseCode = "500", description = "Ошибка сервера"),
+    ],
   )
   fun getOrderHistory(
     @Parameter(description = "Идентификатор заказа", example = "1")
-    @PathVariable id: Long
+    @PathVariable id: Long,
   ) = service.getOrderHistory(id)
 }

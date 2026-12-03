@@ -1,6 +1,27 @@
 spring:
   application:
     name: boat-production
+  lifecycle:
+    timeout-per-shutdown-phase: 15s
+  mvc:
+    async:
+      request-timeout: 12s
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: production
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
+    listener:
+      ack-mode: record
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
+      properties:
+        max.block.ms: 2000
+        request.timeout.ms: 3000
+        delivery.timeout.ms: 8000
   r2dbc:
     url: ${DB_R2DBC_URL:r2dbc:postgresql://localhost:5432/boatproduction}
     username: ${DB_USER:boat}
@@ -12,6 +33,7 @@ spring:
 
 server:
   port: 8080
+  shutdown: graceful
 
 springdoc:
   swagger-ui:
@@ -23,3 +45,6 @@ logging:
   level:
     root: INFO
     ru.e1exus: INFO
+
+staff:
+  address: ${STAFF_ADDRESS:localhost:9090}

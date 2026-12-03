@@ -10,25 +10,25 @@ import ru.e1exus.planning.domain.ResultType
 
 @Repository
 class R2dbcExecutionResultRepository(private val db: DatabaseClient) : ExecutionResultRepository {
-  override fun findByExecution(executionId: Long) =
-    db.sql("SELECT * FROM execution_results WHERE execution_id = :executionId").bind("executionId", executionId)
-      .map { row ->
-        ExecutionResult(
-          row.column("id"),
-          row.column("execution_id"),
-          row.column("employee_id"),
-          ResultType.valueOf(row.column("result")),
-          row.get("report", String::class.java),
-          row.get("reason", String::class.java),
-          row.column("created_at")
-        )
-      }.one()
+  override fun findByExecution(executionId: Long) = db.sql("SELECT * FROM execution_results WHERE execution_id = :executionId").bind("executionId", executionId)
+    .map { row ->
+      ExecutionResult(
+        row.column("id"),
+        row.column("execution_id"),
+        row.column("employee_id"),
+        ResultType.valueOf(row.column("result")),
+        row.get("report", String::class.java),
+        row.get("reason", String::class.java),
+        row.column("created_at"),
+      )
+    }.one()
 
-  override fun create(executionId: Long, employeeId: Long, result: ResultType, report: String?, reason: String?) =
-    db.sql("""
+  override fun create(executionId: Long, employeeId: Long, result: ResultType, report: String?, reason: String?) = db.sql(
+    """
       INSERT INTO execution_results (execution_id, employee_id, result, report, reason)
       VALUES (:executionId, :employeeId, :result, :report, :reason)
-    """.trimIndent())
-      .bind("executionId", executionId).bind("employeeId", employeeId).bind("result", result.name)
-      .bindNullable("report", report).bindNullable("reason", reason).then()
+    """.trimIndent(),
+  )
+    .bind("executionId", executionId).bind("employeeId", employeeId).bind("result", result.name)
+    .bindNullable("report", report).bindNullable("reason", reason).then()
 }

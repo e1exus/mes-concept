@@ -26,41 +26,46 @@ class ExecutionResultService(
   private val executions: ExecutionRepository,
   private val works: WorkRepository,
   private val orders: OrderRepository,
-  private val events: EventRepository
+  private val events: EventRepository,
 ) {
   private val logger = LoggerFactory.getLogger(ExecutionResultService::class.java)
 
-  fun get(executionId: Long) =
-    executions.find(executionId).orNotFound("Выполнение не найдено")
-      .then(results.findByExecution(executionId).orNotFound("Отчёт не найден"))
+  fun get(executionId: Long) = executions.find(executionId).orNotFound("Выполнение не найдено")
+    .then(results.findByExecution(executionId).orNotFound("Отчёт не найден"))
 
   @Transactional
-  fun submit(executionId: Long, employeeId: Long, type: ResultType, report: String?, reason: String?): Mono<ExecutionResult> =
-    executions.find(executionId).orNotFound("Выполнение не найдено")
-      .flatMap { works.find(it.workId).orNotFound("Работа не найдена") }
-      .flatMap { initialWork ->
-        orders.findForUpdate(initialWork.orderId).orNotFound("Заказ не найден").flatMap { order ->
-          works.findForUpdate(initialWork.id).orNotFound("Работа не найдена").flatMap { work ->
-            executions.findForUpdate(executionId).orNotFound("Выполнение не найдено").flatMap { execution ->
-              checkSubmission(order, work, execution, employeeId, type, report)
-                .then(results.create(executionId, employeeId, type, report, reason))
-                .then(updateStatuses(order, work, type))
-                .then(events.save(
+  fun submit(executionId: Long, employeeId: Long, type: ResultType, report: String?, reason: String?): Mono<ExecutionResult> = executions.find(executionId).orNotFound("Выполнение не найдено")
+    .flatMap { works.find(it.workId).orNotFound("Работа не найдена") }
+    .flatMap { initialWork ->
+      orders.findForUpdate(initialWork.orderId).orNotFound("Заказ не найден").flatMap { order ->
+        works.findForUpdate(initialWork.id).orNotFound("Работа не найдена").flatMap { work ->
+          executions.findForUpdate(executionId).orNotFound("Выполнение не найдено").flatMap { execution ->
+            checkSubmission(order, work, execution, employeeId, type, report)
+              .then(results.create(executionId, employeeId, type, report, reason))
+              .then(updateStatuses(order, work, type))
+              .then(
+                events.save(
                   "EXECUTION_RESULT",
                   "Выполнение $executionId: ${type.name}. Сотрудник: $employeeId. Отчёт: ${report ?: ""}. Причина: ${reason ?: ""}",
                   order.id,
-                  work.id
-                ))
-                .then(results.findByExecution(executionId).orNotFound("Отчёт не найден"))
-            }
+                  work.id,
+                ),
+              )
+              .then(results.findByExecution(executionId).orNotFound("Отчёт не найден"))
           }
         }
-      }.doOnNext {
-        logger.info("Сохранён результат выполнения executionId={}, employeeId={}, result={}", executionId, employeeId, type)
       }
+    }.doOnNext {
+      logger.info("Сохранён результат выполнения executionId={}, employeeId={}, result={}", executionId, employeeId, type)
+    }
 
   private fun checkSubmission(
-    order: Order, work: Work, execution: Execution, employeeId: Long, type: ResultType, report: String?
+    order: Order,
+    work: Work,
+    execution: Execution,
+    employeeId: Long,
+    type: ResultType,
+    report: String?,
   ): Mono<Void> {
     if (order.isClosed() || work.isClosed()) throw ConflictException("Работа или заказ уже закрыты")
     if (execution.status != ExecutionStatus.AGREED) {
@@ -89,6 +94,8 @@ class ExecutionResultService(
 
     return if (type != ResultType.NOT_STARTED && order.status in listOf(OrderStatus.REGISTERED, OrderStatus.NOT_STARTED)) {
       updateWork.then(orders.updateStatus(order.id, OrderStatus.ACTIVE))
-    } else updateWork
+    } else {
+      updateWork
+    }
   }
 }

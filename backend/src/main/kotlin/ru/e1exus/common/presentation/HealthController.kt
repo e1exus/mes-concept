@@ -12,16 +12,15 @@ import org.springframework.web.bind.annotation.RestController
 @RequestMapping("/api/health")
 @Tag(name = "Система", description = "Проверка работоспособности сервера")
 class HealthController(
-  private val db: DatabaseClient
+  private val db: DatabaseClient,
 ) {
 
   @GetMapping
   @Operation(
     summary = "Проверить сервер",
-    description = "Проверяет работу приложения и подключение к PostgreSQL."
+    description = "Проверяет работу приложения и подключение к PostgreSQL.",
   )
   @ApiResponse(responseCode = "200", description = "Сервер и база данных работают")
   @ApiResponse(responseCode = "500", description = "Не удалось проверить работу сервера")
-  fun health() =
-    db.sql("SELECT 1").then().thenReturn(mapOf("status" to "OK"))
+  fun health() = db.sql("SELECT 1").then().thenReturn(mapOf("status" to "OK"))
 }

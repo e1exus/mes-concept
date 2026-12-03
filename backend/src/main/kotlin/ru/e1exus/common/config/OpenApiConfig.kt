@@ -9,12 +9,10 @@ import org.springframework.context.annotation.Configuration
 class OpenApiConfig {
 
   @Bean
-  fun openAPI(): OpenAPI {
-    return OpenAPI().info(
-      Info()
-        .title("Управление производством лодок")
-        .description("API для управления заказами, работами, доступностью сотрудников и планированием производства.")
-        .version("1.0")
-    )
-  }
+  fun openAPI(): OpenAPI = OpenAPI().info(
+    Info()
+      .title("Управление производством лодок")
+      .description("API для управления заказами, работами, доступностью сотрудников и планированием производства.")
+      .version("1.0"),
+  )
 }

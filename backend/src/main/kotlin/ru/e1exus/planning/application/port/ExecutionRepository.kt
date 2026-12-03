@@ -14,7 +14,7 @@ interface ExecutionRepository {
     creatorId: Long,
     date: LocalDate,
     start: LocalTime,
-    end: LocalTime
+    end: LocalTime,
   ): Mono<Long>
 
   fun find(id: Long): Mono<Execution>
@@ -24,12 +24,13 @@ interface ExecutionRepository {
   fun addParticipant(executionId: Long, employeeId: Long, accepted: Boolean?): Mono<Void>
   fun respond(executionId: Long, employeeId: Long, accepted: Boolean): Mono<Void>
   fun updateStatus(id: Long, status: ExecutionStatus, reason: String? = null): Mono<Void>
-  fun findAgreedByEmployee(employeeId: Long): Flux<Execution>
+  fun lockParticipant(employeeId: Long): Mono<Void>
+  fun findFutureAgreedByEmployee(employeeId: Long): Flux<Execution>
   fun hasConflict(
     employeeId: Long,
     date: LocalDate,
     start: LocalTime,
     end: LocalTime,
-    excludeId: Long? = null
+    excludeId: Long? = null,
   ): Mono<Boolean>
 }
