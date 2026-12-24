@@ -1,0 +1,12 @@
+.auth { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); max-width: var(--auth); margin-inline: auto; gap: var(--gap-5); padding: var(--gap-5); background: var(--surface); box-shadow: var(--lift); border: var(--edge); border-radius: var(--round-panel); }
+.authArtwork { padding: var(--gap-5); display: grid; place-items: center; border-radius: var(--round-card); background: radial-gradient(ellipse at center, var(--highlight), var(--surface-low)); box-shadow: var(--well); }
+.authArtwork img { width: 100%; filter: drop-shadow(var(--pet-shadow)); }
+.authContent { display: grid; gap: var(--gap-3); align-content: start; min-inline-size: 0; }
+.authContent { padding: var(--gap-3); }
+.authContent > a { justify-self: start; }
+.providers { display: flex; gap: var(--gap-3); flex-wrap: wrap; }
+@media (max-width: 42rem) {
+  .auth { grid-template-columns: 1fr; padding: var(--gap-4); }
+  .authArtwork { display: none; }
+}
+.auth h1 { font-size: var(--display); letter-spacing: var(--tight); line-height: 1.05; }

@@ -1,0 +1,8 @@
+.tiles { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--gap-3); }
+.tiles li, .tiles a { display: flex; justify-content: space-between; align-items: center; gap: var(--gap-3); overflow-wrap: anywhere; }
+.tiles a { width: 100%; justify-content: start; text-decoration: none; }
+.tiles a svg:last-child { margin-left: auto; }
+.tiles a:hover { color: var(--olive); text-decoration: underline; }
+.tiles a:active { color: var(--ink); }
+.tiles small { display: block; color: var(--muted); }
+.tiles li { background: var(--surface); padding: var(--gap-3) var(--gap-4); border: var(--edge); border-radius: var(--round-card); box-shadow: var(--lift-small); }

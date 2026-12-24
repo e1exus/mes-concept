@@ -1,0 +1,11 @@
+.tiles { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--gap-3); }
+.tiles li, .tiles a { display: flex; justify-content: space-between; align-items: center; gap: var(--gap-3); overflow-wrap: anywhere; }
+.tiles a { width: 100%; justify-content: start; text-decoration: none; }
+.tiles a svg:last-child { margin-left: auto; }
+.tiles a:hover { color: var(--olive); text-decoration: underline; }
+.tiles a:active { color: var(--ink); }
+.tiles small, .table small { display: block; color: var(--muted); }
+.tiles li, .table { background: var(--surface); padding: var(--gap-3) var(--gap-4); border: var(--edge); border-radius: var(--round-card); box-shadow: var(--lift-small); }
+.table { border-collapse: separate; border-spacing: 0; text-align: left; width: 100%; }
+.table td, .table th { padding: var(--gap-3); border-bottom: var(--line-edge); overflow-wrap: anywhere; }
+.table tr:last-child td { border-bottom: 0; }

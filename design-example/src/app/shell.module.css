@@ -1,0 +1,29 @@
+.shell { max-width: var(--shell); margin-inline: auto; padding: var(--gap-5) var(--gap-7) var(--gap-6); }
+.top { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-4); padding: var(--gap-3) var(--gap-4); border: var(--edge); border-radius: var(--round-pill); background: var(--surface); box-shadow: var(--lift); }
+.brand, .nav a, .account, .user { display: flex; align-items: center; gap: var(--gap-2); }
+.brand { font-weight: 780; font-size: var(--medium); letter-spacing: -.04em; text-decoration: none; }
+.brandIcon { display: grid; place-items: center; border-radius: 50%; width: var(--icon-box); aspect-ratio: 1; background: var(--surface-low); box-shadow: var(--well-small); }
+.brandIcon img { width: 82%; display: block; }
+.nav { display: flex; gap: var(--gap-1); padding: var(--gap-1); border-radius: var(--round-pill); background: var(--surface-low); box-shadow: var(--well-small); }
+.nav a { justify-content: center; text-decoration: none; padding: var(--gap-2) var(--gap-4); min-height: var(--control); border-radius: var(--round-pill); font-size: var(--small); font-weight: 650; color: var(--muted); transition: background var(--motion), box-shadow var(--motion); }
+.nav a:hover, .nav a:active, .nav a[aria-current] { color: var(--ink); background: var(--highlight); box-shadow: var(--lift-small); }
+.account { font-size: var(--small); }
+.user { font-weight: 650; }
+.main { margin-top: var(--gap-7); }
+.skip { position: fixed; top: var(--gap-2); left: var(--gap-2); transform: translateY(-200%); z-index: 20; background: var(--white); padding: var(--gap-2); }
+.skip:focus { transform: none; }
+.input { background: var(--surface-low); border: var(--line-edge); color: var(--ink); box-shadow: var(--well-small); transition: background var(--motion), border-color var(--motion); }
+.input:hover, .input:focus-within { background: var(--highlight); border-color: var(--olive); }
+.input::placeholder { color: var(--muted); }
+.label { color: var(--ink); font-weight: 650; }
+.overlayPanel { background: var(--surface); color: var(--ink); }
+.notFound { padding: var(--gap-7); display: grid; justify-items: start; gap: var(--gap-4); }
+@media (max-width: 46rem) {
+  .shell { padding: var(--gap-4) var(--gap-4) var(--gap-6); }
+  .top { flex-wrap: wrap; border-radius: var(--round-panel); }
+  .nav { order: 2; width: 100%; }
+  .nav a { flex: 1; }
+  .account { margin-left: auto; }
+  .user > span, .user > svg { display: none; }
+  .main { margin-top: var(--gap-5); }
+}

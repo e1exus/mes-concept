@@ -1,0 +1,33 @@
+.planner { display: grid; min-width: 0; gap: var(--gap-4); padding: var(--gap-5); border: var(--edge); border-radius: var(--round-panel); background: var(--surface); box-shadow: var(--lift); }
+.planner h2 { font-size: var(--section); letter-spacing: -.04em; }
+.kanban { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap-4); align-items: start; }
+.lane { display: grid; gap: var(--gap-3); min-height: var(--pet-width); background: var(--surface-low); border-radius: var(--round-card); padding: var(--gap-3); box-shadow: var(--well-small); transition: background var(--motion); }
+.lane[data-over='true'] { background: var(--lime-hot); }
+.lane h3, .calendarHead h2 { display: flex; align-items: center; gap: var(--gap-2); }
+.lane h3 { font-size: var(--base); }
+.lane h3 span { margin-inline-start: auto; font-size: var(--small); color: var(--muted); }
+.cards, .legend, .events { list-style: none; margin: 0; padding: 0; }
+.cards, .events, .agenda { display: grid; gap: var(--gap-3); }
+.calendarHead { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--gap-3); }
+.calendarHead h2 { text-transform: capitalize; }
+.calendarHead > div { display: flex; gap: var(--gap-2); }
+.calendar { width: 100%; table-layout: fixed; border-spacing: var(--gap-1); text-align: center; }
+.calendar th { text-transform: capitalize; color: var(--muted); font-size: var(--small); }
+.calendar td { padding: 0; }
+.calendar td button { display: flex; width: 100%; min-height: var(--control); flex-direction: column; align-items: center; justify-content: center; gap: var(--gap-1); border-radius: var(--round-small); border: var(--edge); background: var(--surface); color: var(--ink); cursor: pointer; transition: background var(--motion), box-shadow var(--motion); }
+.calendar td button[data-outside='true'] { color: var(--muted); opacity: .73; }
+.calendar td button:hover { box-shadow: var(--lift-small); background: var(--highlight); }
+.calendar td button:active, .calendar td button[aria-pressed='true'] { background: var(--highlight); box-shadow: var(--well-small); font-weight: 720; }
+.calendar td button[aria-current='date'] { border-color: var(--olive); }
+.dots { display: flex; min-height: var(--gap-2); gap: var(--gap-1); }
+.dots i, .legend i, .events i { display: block; width: var(--gap-2); aspect-ratio: 1; border-radius: 50%; align-self: center; flex: none; }
+.planner i[data-kind='deadline'] { background: var(--calendar-deadline); }
+.planner i[data-kind='practice'] { background: var(--calendar-practice); }
+.planner i[data-kind='step'] { background: var(--calendar-step); }
+.legend { display: flex; flex-wrap: wrap; gap: var(--gap-3); }
+.legend li, .events li { display: flex; align-items: center; gap: var(--gap-2); }
+.legend li, .events small { color: var(--muted); font-size: var(--small); }
+.events small { display: block; }
+.agenda { border-top: var(--line-edge); padding-top: var(--gap-3); }
+@media (max-width: 54rem) { .kanban { grid-template-columns: 1fr; } .lane { min-height: 0; } }
+@media (max-width: 30rem) { .planner { padding: var(--gap-3); } }

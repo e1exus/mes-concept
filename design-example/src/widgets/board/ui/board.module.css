@@ -1,0 +1,77 @@
+/* Double-shadow relief adapted from adamgiebl / strong-zebra-87, Uiverse, MIT. */
+.task { border-radius: var(--round-card); background: var(--surface); border: var(--edge); box-shadow: var(--lift-small); animation: card-in var(--card-enter) both; }
+@keyframes card-in { from { opacity: 0; transform: translateY(var(--gap-2)); } to { opacity: 1; transform: none; } }
+.taskLink { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: 'treat identity due action' 'treat facts due action'; min-height: var(--task-height); gap: var(--gap-1) var(--gap-3); align-items: center; border-radius: inherit; padding: var(--gap-2) var(--gap-3); text-decoration: none; transition: background var(--motion), box-shadow var(--motion); }
+.taskLink:hover { background: var(--highlight); }
+.taskLink:active { box-shadow: var(--well-small); }
+.treatTile { grid-area: treat; width: var(--treat-tile); aspect-ratio: 1; display: grid; place-items: center; border-radius: var(--round-small); background: var(--assessment-easy); box-shadow: var(--well-small); }
+.treatTile[data-treat='macaron'] { background: var(--assessment-medium); }
+.treatTile[data-treat='brownie'] { background: var(--assessment-hard); }
+.treatTile img { width: 94%; aspect-ratio: 1; object-fit: contain; filter: drop-shadow(var(--treat-depth)); transition: transform var(--card-enter); }
+@media (prefers-reduced-motion: no-preference) {
+  .taskLink:is(:hover, :focus-visible) .treatTile img { transform: translateY(calc(-1 * var(--gap-1))) rotate(-9deg) scale(1.09); }
+}
+.taskLink:active .treatTile img { transform: scale(.96); }
+.taskName { grid-area: identity; align-self: end; display: grid; gap: var(--gap-1); }
+.taskName strong { font-size: var(--base); line-height: 1.15; overflow-wrap: anywhere; }
+.taskName small, .due { color: var(--muted); font-size: var(--small); }
+.due { grid-area: due; white-space: nowrap; }
+.taskFacts { grid-area: facts; align-self: start; }
+.taskLink > svg { grid-area: action; }
+.closed { color: var(--olive); animation: stamp var(--card-enter) both; }
+@keyframes stamp { 0% { opacity: .25; transform: scale(.65); } 75% { transform: scale(1.13); } 100% { opacity: 1; transform: none; } }
+.petColumn { display: grid; gap: var(--gap-5); }
+.petPanel, .progressPanel { background: var(--surface); box-shadow: var(--lift); border: var(--edge); border-radius: var(--round-panel); padding: var(--gap-5); }
+.petHead { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--gap-2); }
+.petHead p { color: var(--muted); font-weight: 720; font-size: var(--tiny); letter-spacing: var(--letterspace); }
+.petHead h2 { font-size: var(--section); letter-spacing: -.04em; }
+.petState { display: inline-flex; gap: var(--gap-2); align-items: center; border-radius: var(--round-pill); background: var(--surface-low); box-shadow: var(--well-small); padding: var(--gap-2) var(--gap-3); color: var(--muted); font-size: var(--tiny); }
+.petState span { border-radius: 50%; width: var(--gap-2); aspect-ratio: 1; background: var(--olive); }
+.terrarium { position: relative; display: grid; place-items: center; margin: var(--gap-5) 0; height: var(--pet-height); overflow: hidden; border-radius: var(--round-card); background: radial-gradient(ellipse at 48% 32%, var(--highlight), var(--surface-low) 72%); box-shadow: var(--well); isolation: isolate; }
+.orbitOuter, .orbitInner { grid-area: 1 / 1; border-radius: 50%; aspect-ratio: 1; border: var(--line-edge); box-shadow: 0 1px 0 var(--shine); width: min(76%, var(--pet-height)); }
+.orbitInner { width: min(60%, var(--pet-width)); }
+.pet { grid-area: 1 / 1; width: min(75%, var(--pet-width)); max-height: 90%; object-fit: contain; z-index: 1; filter: drop-shadow(var(--pet-shadow)); animation: arrive var(--pet-motion) both; }
+@keyframes arrive { from { transform: translateY(var(--gap-3)) scale(.9); opacity: .7; } to { transform: none; opacity: 1; } }
+.petFoot { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--gap-3); }
+.petFoot small { display: block; color: var(--muted); font-size: var(--tiny); }
+.petFoot strong { font-size: var(--small); }
+.foodIcon { display: grid; place-items: center; width: var(--icon-box); aspect-ratio: 1; border-radius: 50%; background: var(--surface-low); box-shadow: var(--well-small); color: var(--olive); }
+.feedNumber { font-size: var(--section); font-variant-numeric: tabular-nums; font-weight: 740; }
+.progressPanel { display: flex; align-items: center; gap: var(--gap-4); }
+.progressPanel h2 { font-size: var(--medium); }
+.progressPanel p { font-size: var(--small); color: var(--muted); }
+@property --dial-turn { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
+.dial { transition: --dial-turn var(--long-motion); width: var(--dial-size); flex-shrink: 0; aspect-ratio: 1; display: grid; place-items: center; border-radius: 50%; background: conic-gradient(var(--olive) var(--dial-turn), var(--surface-low) 0); padding: var(--meter-ring); box-shadow: var(--lift-small); font-size: var(--small); font-weight: 750; }
+.dial span { width: 100%; height: 100%; border-radius: 50%; display: grid; place-items: center; background: var(--surface); box-shadow: var(--well-small); }
+.feedNumber { animation: stamp var(--card-enter) both; }
+.terrarium[data-eating='true'] .pet { animation: bite var(--pet-bite) var(--bite-delay) both; }
+.treat { width: var(--detail-image); position: absolute; z-index: 2; top: 46%; left: 48%; filter: drop-shadow(var(--pet-shadow)); pointer-events: none; animation: food-flight var(--pet-feed) both; }
+@keyframes food-flight {
+  0% { transform: translate(95%, 73%) rotate(18deg) scale(.8); opacity: 0; }
+  24% { opacity: 1; }
+  67% { transform: translate(-45%, -60%) rotate(-24deg) scale(.86); opacity: 1; }
+  91%, 100% { transform: translate(-65%, -35%) rotate(-34deg) scale(.12); opacity: 0; }
+}
+@keyframes bite {
+  0%, 100% { transform: none; }
+  42% { transform: translateY(calc(-1 * var(--gap-2))) scale(.98, 1.06); }
+  80% { transform: scale(1.05, .96); }
+}
+@media (max-width: 32rem) {
+  .taskLink { column-gap: var(--gap-2); grid-template-areas: 'treat identity due action' 'treat facts facts facts'; }
+}
+
+.task[draggable='true'], [draggable='true'] .taskLink { cursor: grab; }
+.terrarium[data-over='true'] { outline: 2px solid var(--olive); outline-offset: -2px; }
+.feedForm { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--gap-2); margin-bottom: var(--gap-4); }
+@media (max-width: 32rem) {
+  .feedForm { grid-template-columns: minmax(0, 1fr); }
+}
+
+.taskLink.compact {
+  grid-template-columns: minmax(0, 3rem) minmax(0, 1fr);
+  grid-template-areas: 'treat identity' 'treat facts' 'treat due';
+  min-height: 0;
+}
+.compact .treatTile { width: 100%; }
+.compact .due { white-space: normal; }
