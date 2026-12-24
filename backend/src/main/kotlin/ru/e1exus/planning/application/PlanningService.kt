@@ -5,10 +5,12 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
+import ru.e1exus.common.application.change
 import ru.e1exus.common.application.orNotFound
 import ru.e1exus.common.domain.ConflictException
 import ru.e1exus.employee.infrastructure.StaffClient
 import ru.e1exus.history.application.port.EventRepository
+import ru.e1exus.notification.Notifications
 import ru.e1exus.order.application.port.OrderRepository
 import ru.e1exus.planning.application.port.ExecutionRepository
 import ru.e1exus.planning.application.port.ExecutionResultRepository
@@ -27,6 +29,7 @@ class PlanningService(
   private val works: WorkRepository,
   private val orders: OrderRepository,
   private val events: EventRepository,
+  private val notifications: Notifications,
   private val results: ExecutionResultRepository,
 ) {
   private val logger = LoggerFactory.getLogger(PlanningService::class.java)
@@ -50,7 +53,8 @@ class PlanningService(
       .flatMap { id ->
         Flux.fromIterable(participantIds).concatMap { employeeId ->
           executions.addParticipant(id, employeeId, true.takeIf { employeeId == creatorId })
-        }.then(events.save("EXECUTION_PROPOSED", "Предложено выполнение $id", work.orderId, workId))
+        }.then(events.save("EXECUTION_PROPOSED", "Предложено выполнение $id", work.orderId, workId, extended = true))
+          .then(notifications.execution(id, "EXECUTION_INVITED", "Приглашение на сессию $id"))
           .then(agreeIfReady(id, work))
           .then(get(id))
       }
@@ -79,7 +83,9 @@ class PlanningService(
             if (accepted) {
               acceptInvitation(locked, work, employeeId, participants.map { it.employeeId })
             } else {
-              executions.respond(id, employeeId, false).then(cancelExecution(locked, "Участник отказался"))
+              executions.respond(id, employeeId, false)
+                .then(events.save("INVITATION_DECLINED", "Сотрудник $employeeId отклонил приглашение", work.orderId, work.id, changes = listOfNotNull(change("accepted", null, false)), extended = true))
+                .then(cancelExecution(locked, "Участник отказался"))
             }
           }
       }
@@ -97,7 +103,7 @@ class PlanningService(
 
   fun cancelUnavailable(employeeId: Long): Mono<Void> = executions.lockParticipant(employeeId).then(executions.findFutureAgreedByEmployee(employeeId).collectList())
     .flatMap { sessions ->
-      if (sessions.isEmpty()) return@flatMap Mono.empty<Void>()
+      if (sessions.isEmpty()) return@flatMap Mono.empty()
 
       staff.listAvailability(employeeId).flatMap { intervals ->
         Flux.fromIterable(sessions).filter { session ->
@@ -105,13 +111,38 @@ class PlanningService(
             it.date == session.date && it.startTime <= session.startTime && it.endTime >= session.endTime
           }
         }.concatMap { session ->
-          lockExecution(session.id)
-            .filter { it.status == ExecutionStatus.AGREED }
-            .filterWhen { locked -> results.findByExecution(locked.id).hasElement().map { !it } }
-            .flatMap { cancelExecution(it, "Изменилась доступность сотрудника $employeeId") }
+          cancelUnavailableSession(session, employeeId)
         }.then()
       }
     }
+
+  fun day(date: LocalDate, employeeId: Long?) = executions.findByDate(date, employeeId).collectList()
+    .flatMapMany { Flux.fromIterable(it).concatMap(::details) }
+
+  @Transactional
+  fun move(
+    id: Long,
+    creatorId: Long,
+    date: LocalDate,
+    start: LocalTime,
+    end: LocalTime,
+    ids: List<Long>,
+    reason: String,
+  ): Mono<ExecutionDetails> = executions.find(id).orNotFound("Выполнение не найдено").flatMap { execution ->
+    lockOpenWork(execution.workId).flatMap { work ->
+      executions.findParticipants(id).map { it.employeeId }.collectList()
+        .flatMap { lockParticipants((it + ids).distinct()) }
+        .then(cancel(id, reason)).then(propose(work.id, creatorId, date, start, end, ids)).flatMap {
+          events.save("EXECUTION_RESCHEDULED", "Сессия $id перенесена в сессию ${it.execution.id}", work.orderId, work.id, reason = reason, extended = true)
+            .thenReturn(it)
+        }
+    }
+  }
+
+  fun cancelUnavailableSession(session: Execution, employeeId: Long): Mono<Execution> = lockExecution(session.id)
+    .filter { it.status == ExecutionStatus.AGREED }
+    .filterWhen { locked -> results.findByExecution(locked.id).hasElement().map { !it } }
+    .flatMap { cancelExecution(it, "Изменилась доступность сотрудника $employeeId").thenReturn(it.copy(status = ExecutionStatus.CANCELLED)) }
 
   private fun details(execution: Execution) = executions.findParticipants(execution.id).collectList().map { ExecutionDetails(execution, it) }
 
@@ -149,7 +180,7 @@ class PlanningService(
     val id = execution.id
     return checkAvailability(participantIds, execution.date, execution.startTime, execution.endTime)
       .then(executions.respond(id, employeeId, true))
-      .then(events.save("INVITATION_ACCEPTED", "Сотрудник $employeeId принял приглашение", work.orderId, work.id))
+      .then(events.save("INVITATION_ACCEPTED", "Сотрудник $employeeId принял приглашение", work.orderId, work.id, changes = listOfNotNull(change("accepted", null, true)), extended = true))
       .then(agreeIfReady(id, work))
       .doOnSuccess { logger.info("Сотрудник id={} принял приглашение на сессию id={}", employeeId, id) }
   }
@@ -159,13 +190,15 @@ class PlanningService(
       return@flatMap Mono.empty<Void>()
     }
     executions.updateStatus(id, ExecutionStatus.AGREED)
-      .then(events.save("EXECUTION_AGREED", "Выполнение $id согласовано", work.orderId, work.id))
+      .then(events.save("EXECUTION_AGREED", "Выполнение $id согласовано", work.orderId, work.id, changes = listOfNotNull(change("status", ExecutionStatus.PROPOSED, ExecutionStatus.AGREED)), extended = true))
+      .then(notifications.execution(id, "EXECUTION_AGREED", "Сессия $id согласована"))
       .doOnSuccess { logger.info("Сессия id={} согласована, workId={}", id, work.id) }
   }
 
   private fun cancelExecution(execution: Execution, reason: String): Mono<Void> = works.find(execution.workId).orNotFound("Работа не найдена").flatMap { work ->
     executions.updateStatus(execution.id, ExecutionStatus.CANCELLED, reason)
-      .then(events.save("EXECUTION_CANCELLED", "Выполнение ${execution.id} отменено: $reason", work.orderId, work.id))
+      .then(events.save("EXECUTION_CANCELLED", "Выполнение ${execution.id} отменено: $reason", work.orderId, work.id, changes = listOfNotNull(change("status", execution.status, ExecutionStatus.CANCELLED)), reason = reason))
+      .then(notifications.execution(execution.id, "EXECUTION_CANCELLED", reason))
       .doOnSuccess { logger.warn("Сессия id={} отменена, workId={}", execution.id, work.id) }
   }
 }

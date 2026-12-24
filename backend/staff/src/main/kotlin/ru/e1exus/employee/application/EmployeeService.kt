@@ -4,6 +4,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import reactor.core.publisher.Mono
+import ru.e1exus.common.application.change
 import ru.e1exus.common.application.orNotFound
 import ru.e1exus.common.domain.ConflictException
 import ru.e1exus.common.domain.InvalidInputException
@@ -53,6 +54,7 @@ class EmployeeService(
           employeeId,
           "AVAILABILITY_UPDATED",
           "Изменена доступность сотрудника $employeeId: ${interval.date} ${interval.startTime}–${interval.endTime} → $date $start–$end",
+          listOfNotNull(change("date", interval.date, date), change("startTime", interval.startTime, start), change("endTime", interval.endTime, end)),
         ),
       )
       .then(getAvailability(intervalId))

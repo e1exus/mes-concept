@@ -71,6 +71,26 @@ class R2dbcExecutionRepository(private val db: DatabaseClient) : ExecutionReposi
     """.trimIndent(),
   ).bind("employeeId", employeeId).map(::execution).all()
 
+  override fun findFutureSessions(employeeId: Long) = db.sql(
+    """
+    SELECT e.* FROM executions e JOIN execution_participants p ON p.execution_id = e.id
+    WHERE p.employee_id = :employee AND e.status IN ('PROPOSED', 'AGREED')
+      AND e.date + e.start_time > LOCALTIMESTAMP
+      AND NOT EXISTS (SELECT 1 FROM execution_results r WHERE r.execution_id = e.id)
+    ORDER BY e.id
+    """.trimIndent(),
+  ).bind("employee", employeeId).map(::execution).all()
+
+  override fun findByDate(date: LocalDate, employeeId: Long?) = db.sql(
+    """
+    SELECT e.* FROM executions e WHERE e.date = :date AND e.status IN ('PROPOSED', 'AGREED')
+      AND (CAST(:employee AS BIGINT) IS NULL OR EXISTS (
+        SELECT 1 FROM execution_participants p WHERE p.execution_id = e.id AND p.employee_id = :employee
+      ))
+    ORDER BY e.start_time, e.id
+    """.trimIndent(),
+  ).bind("date", date).bindNullable("employee", employeeId).map(::execution).all()
+
   override fun hasConflict(employeeId: Long, date: LocalDate, start: LocalTime, end: LocalTime, excludeId: Long?) = db.sql(
     """
       SELECT EXISTS (

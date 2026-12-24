@@ -7,6 +7,8 @@ x-production-env: &production-env
   DB_R2DBC_URL: r2dbc:postgresql://postgres:5432/boatproduction
   DB_URL: jdbc:postgresql://postgres:5432/boatproduction
   STAFF_ADDRESS: staff:9090
+  APP_ADMIN_USERNAME: ${APP_ADMIN_USERNAME:-admin}
+  APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-}
   KAFKA_BOOTSTRAP_SERVERS: kafka:9092
 
 services:

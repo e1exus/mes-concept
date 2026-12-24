@@ -19,7 +19,7 @@ service Staff {
 }
 
 message EmployeeId { int64 employee_id = 1; }
-message EmployeeName { string name = 1; }
+message EmployeeName { string name = 1; optional int64 actor_id = 2; }
 
 message EmployeeRecord {
   int64 id = 1;
@@ -31,6 +31,7 @@ message EmployeeList { repeated EmployeeRecord employees = 1; }
 message AvailabilityKey {
   int64 employee_id = 1;
   int64 interval_id = 2;
+  optional int64 actor_id = 3;
 }
 
 message TimeWindow {
@@ -65,4 +66,12 @@ message StaffEvent {
   string type = 3;
   string details = 4;
   string occurred_at = 5;
+  optional int64 actor_id = 6;
+  repeated StaffChange changes = 7;
+}
+
+message StaffChange {
+  string field = 1;
+  optional string previous = 2;
+  optional string current = 3;
 }

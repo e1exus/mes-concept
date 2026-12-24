@@ -10,9 +10,11 @@ import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.context.request.async.AsyncRequestTimeoutException
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
+import org.springframework.web.server.ResponseStatusException
 import ru.e1exus.common.domain.ConflictException
 import ru.e1exus.common.domain.InvalidInputException
 import ru.e1exus.common.domain.NotFoundException
+import tools.jackson.databind.DatabindException
 
 data class ApiError(
   val status: Int,
@@ -38,8 +40,12 @@ class GlobalExceptionHandler {
   fun validation(e: InvalidInputException) = ResponseEntity.badRequest().body(ApiError(400, e.message ?: "Некорректные данные"))
 
   @ExceptionHandler(HttpMessageNotReadableException::class)
-  fun invalidJson(e: HttpMessageNotReadableException) = ResponseEntity.badRequest()
-    .body(ApiError(400, "Некорректный JSON или значение поля"))
+  fun invalidJson(e: HttpMessageNotReadableException): ResponseEntity<ApiError> {
+    val field = generateSequence(e.cause) { it.cause }.filterIsInstance<DatabindException>()
+      .firstOrNull()?.path?.lastOrNull()?.propertyName
+    val message = if (field == null) "Некорректный JSON или значение поля" else "Некорректное или отсутствующее поле $field"
+    return ResponseEntity.badRequest().body(ApiError(400, message))
+  }
 
   @ExceptionHandler(MethodArgumentTypeMismatchException::class)
   fun invalidParameter(e: MethodArgumentTypeMismatchException) = ResponseEntity.badRequest()
@@ -61,6 +67,10 @@ class GlobalExceptionHandler {
 
   @ExceptionHandler(AsyncRequestTimeoutException::class)
   fun requestTimeout() = ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(ApiError(503, "Истекло время обработки запроса"))
+
+  @ExceptionHandler(ResponseStatusException::class)
+  fun responseStatus(e: ResponseStatusException) = ResponseEntity.status(e.statusCode)
+    .body(ApiError(e.statusCode.value(), e.reason.orEmpty()))
 
   @ExceptionHandler(Exception::class)
   fun unexpected(e: Exception): ResponseEntity<ApiError> {

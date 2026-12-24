@@ -15,6 +15,9 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import reactor.core.publisher.Mono
+import ru.e1exus.access.asAccount
+import ru.e1exus.access.currentAccount
+import ru.e1exus.access.requireEmployee
 import ru.e1exus.common.presentation.validateInput
 import ru.e1exus.planning.application.ExecutionResultService
 import ru.e1exus.planning.domain.ExecutionResult
@@ -65,7 +68,9 @@ class ExecutionResultController(
     @RequestBody request: SubmitResultRequest,
   ): Mono<ExecutionResult> {
     validateInput(request.employeeId > 0, "employeeId: укажите положительный идентификатор")
-    return service.submit(id, request.employeeId, request.result, request.report, request.reason)
+    val actor = currentAccount()
+    actor.requireEmployee(request.employeeId)
+    return service.submit(id, request.employeeId, request.result, request.report, request.reason).asAccount(actor)
   }
 
   @GetMapping("/{id}/result")

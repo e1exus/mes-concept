@@ -5,6 +5,8 @@ import io.grpc.Status
 import kotlinx.coroutines.reactor.awaitSingle
 import kotlinx.coroutines.reactor.awaitSingleOrNull
 import org.springframework.stereotype.Service
+import reactor.core.publisher.Mono
+import ru.e1exus.common.application.withActor
 import ru.e1exus.common.domain.ConflictException
 import ru.e1exus.common.domain.InvalidInputException
 import ru.e1exus.common.domain.NotFoundException
@@ -30,7 +32,7 @@ import java.time.format.DateTimeParseException
 
 @Service
 class StaffGrpcService(private val employees: EmployeeService) : StaffGrpcKt.StaffCoroutineImplBase() {
-  override suspend fun createEmployee(request: EmployeeName) = call { employees.create(request.name).awaitSingle().toRecord() }
+  override suspend fun createEmployee(request: EmployeeName) = call { employees.create(request.name).actor(request.actorId).awaitSingle().toRecord() }
 
   override suspend fun getEmployee(request: EmployeeId) = call { employees.get(request.employeeId).awaitSingle().toRecord() }
 
@@ -40,7 +42,7 @@ class StaffGrpcService(private val employees: EmployeeService) : StaffGrpcKt.Sta
 
   override suspend fun addAvailability(request: AvailabilityChange) = call {
     val (date, start, end) = request.window.parse()
-    employees.addAvailability(request.key.employeeId, date, start, end).awaitSingle().toRecord()
+    employees.addAvailability(request.key.employeeId, date, start, end).actor(request.key.actorId).awaitSingle().toRecord()
   }
 
   override suspend fun listAvailability(request: EmployeeId) = call {
@@ -51,11 +53,11 @@ class StaffGrpcService(private val employees: EmployeeService) : StaffGrpcKt.Sta
 
   override suspend fun updateAvailability(request: AvailabilityChange) = call {
     val (date, start, end) = request.window.parse()
-    employees.updateAvailability(request.key.employeeId, request.key.intervalId, date, start, end).awaitSingle().toRecord()
+    employees.updateAvailability(request.key.employeeId, request.key.intervalId, date, start, end).actor(request.key.actorId).awaitSingle().toRecord()
   }
 
   override suspend fun deleteAvailability(request: AvailabilityKey) = call {
-    employees.deleteAvailability(request.employeeId, request.intervalId).awaitSingleOrNull()
+    employees.deleteAvailability(request.employeeId, request.intervalId).actor(request.actorId).awaitSingleOrNull()
     Empty.getDefaultInstance()
   }
 
@@ -86,3 +88,5 @@ private fun Availability.toRecord(): AvailabilityRecord = AvailabilityRecord.new
   .build()
 
 private fun TimeWindow.parse() = Triple(LocalDate.parse(date), LocalTime.parse(start), LocalTime.parse(end))
+
+private fun <T : Any> Mono<T>.actor(id: Long) = if (id > 0) withActor(id) else this

@@ -1,8 +1,10 @@
 package ru.e1exus.order.infrastructure
 
+import io.r2dbc.spi.Readable
 import org.springframework.r2dbc.core.DatabaseClient
 import org.springframework.stereotype.Repository
 import ru.e1exus.common.infrastructure.column
+import ru.e1exus.order.application.port.Cancellation
 import ru.e1exus.order.application.port.OrderLifecycleRepository
 
 @Repository
@@ -17,27 +19,33 @@ class R2dbcOrderLifecycleRepository(private val db: DatabaseClient) : OrderLifec
 
   override fun cancelOpenWorks(orderId: Long) = db.sql(
     """
-      UPDATE works SET status = 'CANCELLED'
-      WHERE order_id = :orderId AND status NOT IN ('COMPLETED', 'CANCELLED')
+      WITH previous AS (
+        SELECT id, status FROM works
+        WHERE order_id = :orderId AND status NOT IN ('COMPLETED', 'CANCELLED') FOR UPDATE
+      )
+      UPDATE works w SET status = 'CANCELLED' FROM previous WHERE w.id = previous.id
+      RETURNING w.id, previous.status AS previous_status
     """.trimIndent(),
-  ).bind("orderId", orderId).then()
+  ).bind("orderId", orderId).map(::cancellation).all()
 
   override fun cancelOpenExecutions(orderId: Long, reason: String) = db.sql(
-    """
-      UPDATE executions e SET status = 'CANCELLED', cancel_reason = :reason
-      WHERE status IN ('PROPOSED', 'AGREED')
-      AND work_id IN (SELECT id FROM works WHERE order_id = :orderId)
-      AND e.date + e.start_time > LOCALTIMESTAMP
-      AND NOT EXISTS (SELECT 1 FROM execution_results r WHERE r.execution_id = e.id)
-    """.trimIndent(),
-  ).bind("reason", reason).bind("orderId", orderId).then()
+    cancelExecutions("e.work_id IN (SELECT id FROM works WHERE order_id = :orderId)"),
+  ).bind("reason", reason).bind("orderId", orderId).map(::cancellation).all()
 
   override fun cancelExecutionsForWork(workId: Long, reason: String) = db.sql(
-    """
-      UPDATE executions e SET status = 'CANCELLED', cancel_reason = :reason
-      WHERE work_id = :workId AND status IN ('PROPOSED', 'AGREED')
-      AND e.date + e.start_time > LOCALTIMESTAMP
-      AND NOT EXISTS (SELECT 1 FROM execution_results r WHERE r.execution_id = e.id)
-    """.trimIndent(),
-  ).bind("reason", reason).bind("workId", workId).then()
+    cancelExecutions("e.work_id = :workId"),
+  ).bind("reason", reason).bind("workId", workId).map(::cancellation).all()
+
+  private fun cancelExecutions(scope: String) = """
+    WITH previous AS (
+      SELECT e.id, e.status FROM executions e
+      WHERE $scope AND e.status IN ('PROPOSED', 'AGREED') AND e.date + e.start_time > LOCALTIMESTAMP
+        AND NOT EXISTS (SELECT 1 FROM execution_results r WHERE r.execution_id = e.id)
+      FOR UPDATE
+    )
+    UPDATE executions e SET status = 'CANCELLED', cancel_reason = :reason FROM previous WHERE e.id = previous.id
+    RETURNING e.id, previous.status AS previous_status
+  """.trimIndent()
+
+  private fun cancellation(row: Readable) = Cancellation(row.column("id"), row.column("previous_status"))
 }

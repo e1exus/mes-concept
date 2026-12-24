@@ -15,6 +15,9 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import reactor.core.publisher.Mono
+import ru.e1exus.access.asAccount
+import ru.e1exus.access.currentAccount
+import ru.e1exus.access.requireOrders
 import ru.e1exus.common.presentation.validateInput
 import ru.e1exus.work.application.WorkService
 import ru.e1exus.work.domain.Work
@@ -65,7 +68,9 @@ class WorkController(
     @RequestBody request: WorkRequest,
   ): Mono<Work> {
     validateWork(request)
-    return service.create(orderId, request.stage, request.title, request.description, request.deadline, request.minParticipants)
+    val actor = currentAccount()
+    actor.requireOrders()
+    return service.create(orderId, request.stage, request.title, request.description, request.deadline, request.minParticipants).asAccount(actor)
   }
 
   @GetMapping("/api/orders/{orderId}/works")
@@ -78,7 +83,10 @@ class WorkController(
       ApiResponse(responseCode = "500", description = "Ошибка сервера"),
     ],
   )
-  fun list(@Parameter(description = "Идентификатор заказа") @PathVariable orderId: Long) = service.list(orderId)
+  fun list(@Parameter(description = "Идентификатор заказа") @PathVariable orderId: Long) = currentAccount().let { actor ->
+    actor.requireOrders()
+    service.list(orderId)
+  }
 
   @GetMapping("/api/works/{id}")
   @Operation(summary = "Получить работу")
@@ -108,7 +116,9 @@ class WorkController(
     @RequestBody request: WorkRequest,
   ): Mono<Work> {
     validateWork(request)
-    return service.update(id, request.stage, request.title, request.description, request.deadline, request.minParticipants)
+    val actor = currentAccount()
+    actor.requireOrders()
+    return service.update(id, request.stage, request.title, request.description, request.deadline, request.minParticipants).asAccount(actor)
   }
 
   @PostMapping("/api/works/{id}/cancel")
@@ -127,7 +137,9 @@ class WorkController(
     @RequestBody request: CancelWorkRequest,
   ): Mono<Work> {
     validateInput(request.reason.isNotBlank(), "reason: укажите причину отмены")
-    return service.cancel(id, request.reason)
+    val actor = currentAccount()
+    actor.requireOrders()
+    return service.cancel(id, request.reason).asAccount(actor)
   }
 
   private fun validateWork(request: WorkRequest) {

@@ -7,7 +7,7 @@ COPY staff/build.gradle.kts staff/
 COPY shared/src shared/src
 COPY src/main src/main
 
-RUN --mount=type=cache,target=/home/gradle/.gradle,sharing=locked gradle :bootJar --no-daemon
+RUN --mount=type=cache,id=mes-production-gradle,target=/home/gradle/.gradle/caches/modules-2,sharing=locked gradle :bootJar --no-daemon
 
 FROM eclipse-temurin:21-jre
 WORKDIR /app

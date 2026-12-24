@@ -4,6 +4,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import reactor.core.publisher.Mono
+import ru.e1exus.common.application.change
 import ru.e1exus.common.application.orNotFound
 import ru.e1exus.common.domain.ConflictException
 import ru.e1exus.history.application.port.EventRepository
@@ -49,6 +50,9 @@ class ExecutionResultService(
                   "Выполнение $executionId: ${type.name}. Сотрудник: $employeeId. Отчёт: ${report ?: ""}. Причина: ${reason ?: ""}",
                   order.id,
                   work.id,
+                  changes = statusChanges(order, work, type),
+                  reason = reason,
+                  extended = type == ResultType.NOT_STARTED,
                 ),
               )
               .then(results.findByExecution(executionId).orNotFound("Отчёт не найден"))
@@ -85,17 +89,23 @@ class ExecutionResultService(
     }.then()
   }
 
-  private fun updateStatuses(order: Order, work: Work, type: ResultType): Mono<Void> {
-    val updateWork = when {
-      type == ResultType.COMPLETED -> works.updateStatus(work.id, WorkStatus.COMPLETED)
-      type == ResultType.WORKED && work.status == WorkStatus.NOT_STARTED -> works.updateStatus(work.id, WorkStatus.IN_PROGRESS)
-      else -> Mono.empty<Void>()
-    }
+  private fun nextWorkStatus(work: Work, type: ResultType) = when {
+    type == ResultType.COMPLETED -> WorkStatus.COMPLETED
+    type == ResultType.WORKED && work.status == WorkStatus.NOT_STARTED -> WorkStatus.IN_PROGRESS
+    else -> work.status
+  }
 
-    return if (type != ResultType.NOT_STARTED && order.status in listOf(OrderStatus.REGISTERED, OrderStatus.NOT_STARTED)) {
-      updateWork.then(orders.updateStatus(order.id, OrderStatus.ACTIVE))
-    } else {
-      updateWork
-    }
+  private fun nextOrderStatus(order: Order, type: ResultType) = if (type != ResultType.NOT_STARTED && order.status in listOf(OrderStatus.REGISTERED, OrderStatus.NOT_STARTED)) OrderStatus.ACTIVE else order.status
+
+  private fun statusChanges(order: Order, work: Work, type: ResultType) = listOfNotNull(
+    change("work.status", work.status, nextWorkStatus(work, type)),
+    change("order.status", order.status, nextOrderStatus(order, type)),
+  )
+
+  private fun updateStatuses(order: Order, work: Work, type: ResultType): Mono<Void> {
+    val workStatus = nextWorkStatus(work, type)
+    val orderStatus = nextOrderStatus(order, type)
+    val updateWork = if (workStatus != work.status) works.updateStatus(work.id, workStatus) else Mono.empty<Void>()
+    return if (orderStatus != order.status) updateWork.then(orders.updateStatus(order.id, orderStatus)) else updateWork
   }
 }

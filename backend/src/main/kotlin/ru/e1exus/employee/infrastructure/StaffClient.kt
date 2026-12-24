@@ -7,12 +7,14 @@ import io.grpc.ManagedChannelBuilder
 import io.grpc.Status
 import io.grpc.StatusException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.reactor.ReactorContext
 import kotlinx.coroutines.reactor.mono
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Component
+import ru.e1exus.common.application.actor
 import ru.e1exus.common.domain.ConflictException
 import ru.e1exus.common.domain.InvalidInputException
 import ru.e1exus.common.domain.NotFoundException
@@ -31,6 +33,7 @@ import ru.e1exus.staff.timeWindow
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.coroutineContext
 
 @Configuration
 class StaffChannelConfig {
@@ -43,7 +46,7 @@ class StaffClient(channel: ManagedChannel) {
   private val staff = StaffGrpcKt.StaffCoroutineStub(channel)
 
   fun create(name: String) = call(read = false) {
-    createEmployee(EmployeeName.newBuilder().setName(name).build()).toEmployee()
+    createEmployee(EmployeeName.newBuilder().setName(name).setActorId(actorId()).build()).toEmployee()
   }
 
   fun get(id: Long) = call { getEmployee(employeeId(id)).toEmployee() }
@@ -51,16 +54,16 @@ class StaffClient(channel: ManagedChannel) {
   fun list() = call { listEmployees(Empty.getDefaultInstance()).employeesList.map(EmployeeRecord::toEmployee) }
 
   fun addAvailability(id: Long, date: LocalDate, start: LocalTime, end: LocalTime) = call(read = false) {
-    addAvailability(change(id, 0, date, start, end)).toAvailability()
+    addAvailability(change(id, 0, date, start, end, actorId())).toAvailability()
   }
 
   fun listAvailability(id: Long) = call { listAvailability(employeeId(id)).intervalsList.map(AvailabilityRecord::toAvailability) }
 
   fun updateAvailability(id: Long, intervalId: Long, date: LocalDate, start: LocalTime, end: LocalTime) = call(read = false) {
-    updateAvailability(change(id, intervalId, date, start, end)).toAvailability()
+    updateAvailability(change(id, intervalId, date, start, end, actorId())).toAvailability()
   }
 
-  fun deleteAvailability(id: Long, intervalId: Long) = call(read = false) { deleteAvailability(key(id, intervalId)) }.then()
+  fun deleteAvailability(id: Long, intervalId: Long) = call(read = false) { deleteAvailability(key(id, intervalId, actorId())) }.then()
 
   fun isAvailable(id: Long, date: LocalDate, start: LocalTime, end: LocalTime) = unavailable(listOf(id), date, start, end).map { it.isEmpty() }
 
@@ -99,10 +102,12 @@ class StaffClient(channel: ManagedChannel) {
 
 private fun employeeId(id: Long): EmployeeId = EmployeeId.newBuilder().setEmployeeId(id).build()
 
-private fun key(id: Long, intervalId: Long): AvailabilityKey = AvailabilityKey.newBuilder().setEmployeeId(id).setIntervalId(intervalId).build()
+private fun key(id: Long, intervalId: Long, actorId: Long): AvailabilityKey = AvailabilityKey.newBuilder().setEmployeeId(id).setIntervalId(intervalId).setActorId(actorId).build()
 
-private fun change(id: Long, intervalId: Long, date: LocalDate, start: LocalTime, end: LocalTime): AvailabilityChange = AvailabilityChange.newBuilder().setKey(key(id, intervalId)).setWindow(timeWindow(date, start, end)).build()
+private fun change(id: Long, intervalId: Long, date: LocalDate, start: LocalTime, end: LocalTime, actorId: Long): AvailabilityChange = AvailabilityChange.newBuilder().setKey(key(id, intervalId, actorId)).setWindow(timeWindow(date, start, end)).build()
 
 private fun EmployeeRecord.toEmployee() = Employee(id, name)
 
 private fun AvailabilityRecord.toAvailability() = Availability(key.intervalId, key.employeeId, LocalDate.parse(window.date), LocalTime.parse(window.start), LocalTime.parse(window.end))
+
+private suspend fun actorId(): Long = coroutineContext[ReactorContext]?.context?.actor()?.id ?: 0L

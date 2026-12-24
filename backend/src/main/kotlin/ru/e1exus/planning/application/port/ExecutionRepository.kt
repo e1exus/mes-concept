@@ -26,6 +26,8 @@ interface ExecutionRepository {
   fun updateStatus(id: Long, status: ExecutionStatus, reason: String? = null): Mono<Void>
   fun lockParticipant(employeeId: Long): Mono<Void>
   fun findFutureAgreedByEmployee(employeeId: Long): Flux<Execution>
+  fun findFutureSessions(employeeId: Long): Flux<Execution>
+  fun findByDate(date: LocalDate, employeeId: Long?): Flux<Execution>
   fun hasConflict(
     employeeId: Long,
     date: LocalDate,

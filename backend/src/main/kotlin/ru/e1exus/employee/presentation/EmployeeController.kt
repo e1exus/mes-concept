@@ -6,6 +6,7 @@ import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.tags.Tag
+import org.springframework.format.annotation.DateTimeFormat
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
@@ -18,9 +19,15 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import reactor.core.publisher.Mono
+import ru.e1exus.access.asAccount
+import ru.e1exus.access.currentAccount
+import ru.e1exus.access.requireAdmin
+import ru.e1exus.access.requireEmployee
 import ru.e1exus.common.presentation.validateInput
 import ru.e1exus.employee.domain.Employee
 import ru.e1exus.employee.infrastructure.StaffClient
+import ru.e1exus.planning.application.AvailabilityConflict
+import ru.e1exus.planning.application.AvailabilityPlanning
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -57,6 +64,7 @@ data class AvailabilityCheckResponse(
 @Tag(name = "Сотрудники", description = "Сотрудники и интервалы их доступности")
 class EmployeeController(
   private val service: StaffClient,
+  private val planning: AvailabilityPlanning,
 ) {
 
   @PostMapping
@@ -71,7 +79,9 @@ class EmployeeController(
   )
   fun create(@RequestBody request: CreateEmployeeRequest): Mono<Employee> {
     validateInput(request.name.isNotBlank() && request.name.length <= 200, "name: укажите имя сотрудника до 200 символов")
-    return service.create(request.name)
+    val actor = currentAccount()
+    actor.requireAdmin()
+    return service.create(request.name).asAccount(actor)
   }
 
   @GetMapping
@@ -115,7 +125,10 @@ class EmployeeController(
     @Parameter(description = "Идентификатор сотрудника")
     @PathVariable id: Long,
     @RequestBody request: AvailabilityRequest,
-  ) = service.addAvailability(id, request.date, request.startTime, request.endTime)
+  ) = currentAccount().let { actor ->
+    actor.requireEmployee(id)
+    service.addAvailability(id, request.date, request.startTime, request.endTime).asAccount(actor)
+  }
 
   @GetMapping("/{id}/availability")
   @Operation(summary = "Получить доступность", description = "Возвращает сохранённые интервалы сотрудника.")
@@ -135,7 +148,7 @@ class EmployeeController(
   @PutMapping("/{id}/availability/{intervalId}")
   @Operation(
     summary = "Изменить доступность",
-    description = "Изменяет доступность. Конфликтующие согласованные выполнения автоматически отменяются после обработки события.",
+    description = "Обновляет интервал и возвращает затронутые сессии с вариантами перепланирования.",
   )
   @ApiResponses(
     value = [
@@ -152,23 +165,21 @@ class EmployeeController(
     @Parameter(description = "Идентификатор интервала")
     @PathVariable intervalId: Long,
     @RequestBody request: AvailabilityRequest,
-  ) = service.updateAvailability(
-    id,
-    intervalId,
-    request.date,
-    request.startTime,
-    request.endTime,
-  )
+  ) = currentAccount().let { actor ->
+    actor.requireEmployee(id)
+    planning.update(id, intervalId, request.date, request.startTime, request.endTime).map { (interval, conflicts) ->
+      AvailabilityUpdateResponse(interval.id, interval.employeeId, interval.date, interval.startTime, interval.endTime, conflicts)
+    }.asAccount(actor)
+  }
 
   @DeleteMapping("/{id}/availability/{intervalId}")
-  @ResponseStatus(HttpStatus.NO_CONTENT)
   @Operation(
     summary = "Удалить доступность",
-    description = "Удаляет интервал. Невозможные будущие выполнения отменяются после обработки события.",
+    description = "Удаляет интервал и возвращает затронутые сессии с вариантами перепланирования.",
   )
   @ApiResponses(
     value = [
-      ApiResponse(responseCode = "204", description = "Интервал удалён"),
+      ApiResponse(responseCode = "200", description = "Интервал удалён, возвращены затронутые сессии"),
       ApiResponse(responseCode = "400", description = "Некорректный идентификатор"),
       ApiResponse(responseCode = "404", description = "Сотрудник или интервал не найден"),
       ApiResponse(responseCode = "500", description = "Ошибка при сохранении доступности или отмене связанных выполнений"),
@@ -179,7 +190,10 @@ class EmployeeController(
     @PathVariable id: Long,
     @Parameter(description = "Идентификатор интервала")
     @PathVariable intervalId: Long,
-  ) = service.deleteAvailability(id, intervalId)
+  ) = currentAccount().let { actor ->
+    actor.requireEmployee(id)
+    planning.delete(id, intervalId).asAccount(actor)
+  }
 
   @GetMapping("/{id}/check-availability")
   @Operation(summary = "Проверить доступность", description = "Проверяет, полностью ли указанный интервал покрыт доступностью сотрудника. Отсутствие доступности даёт false.")
@@ -196,10 +210,22 @@ class EmployeeController(
     @Parameter(description = "Идентификатор сотрудника")
     @PathVariable id: Long,
     @Parameter(description = "Дата выполнения", example = "2026-10-23")
-    @RequestParam date: LocalDate,
+    @RequestParam
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) date: LocalDate,
     @Parameter(description = "Время начала", example = "11:00")
-    @RequestParam startTime: LocalTime,
+    @RequestParam
+    @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) startTime: LocalTime,
     @Parameter(description = "Время окончания", example = "14:00")
-    @RequestParam endTime: LocalTime,
+    @RequestParam
+    @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) endTime: LocalTime,
   ) = service.isAvailable(id, date, startTime, endTime).map(::AvailabilityCheckResponse)
 }
+
+data class AvailabilityUpdateResponse(
+  val id: Long,
+  val employeeId: Long,
+  val date: LocalDate,
+  val startTime: LocalTime,
+  val endTime: LocalTime,
+  val conflicts: List<AvailabilityConflict>,
+)

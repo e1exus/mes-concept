@@ -4,9 +4,11 @@ import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import reactor.core.publisher.Mono
+import ru.e1exus.common.application.change
 import ru.e1exus.common.application.orNotFound
 import ru.e1exus.common.domain.ConflictException
 import ru.e1exus.history.application.port.EventRepository
+import ru.e1exus.notification.Notifications
 import ru.e1exus.order.application.port.OrderLifecycleRepository
 import ru.e1exus.order.application.port.OrderRepository
 import ru.e1exus.order.domain.OrderStatus
@@ -20,6 +22,8 @@ class WorkService(
   private val works: WorkRepository,
   private val orders: OrderRepository,
   private val events: EventRepository,
+  private val notifications: Notifications,
+  private val stages: Stages,
   private val lifecycle: OrderLifecycleRepository,
 ) {
   private val logger = LoggerFactory.getLogger(WorkService::class.java)
@@ -28,14 +32,22 @@ class WorkService(
   fun create(orderId: Long, stage: String, title: String, description: String?, deadline: LocalDate?, minParticipants: Int): Mono<Work> = lockOrder(orderId).flatMap { order ->
     if (order.isClosed()) throw ConflictException("Нельзя добавить работу в закрытый заказ")
 
-    works.create(orderId, stage, title, description, deadline, minParticipants).flatMap { id ->
+    stages.ensure(orderId, stage).then(works.create(orderId, stage, title, description, deadline, minParticipants)).flatMap { id ->
       val startOrder = if (order.status == OrderStatus.REGISTERED) {
         orders.updateStatus(orderId, OrderStatus.NOT_STARTED)
       } else {
         Mono.empty<Void>()
       }
 
-      startOrder.then(events.save("WORK_CREATED", "Создана работа: $title", orderId, id)).then(get(id))
+      startOrder.then(
+        events.save(
+          "WORK_CREATED",
+          "Создана работа: $title",
+          orderId,
+          id,
+          changes = if (order.status == OrderStatus.REGISTERED) listOfNotNull(change("order.status", order.status, OrderStatus.NOT_STARTED)) else emptyList(),
+        ),
+      ).then(get(id))
     }
   }.doOnNext { logger.info("Создана работа id={}, orderId={}", it.id, orderId) }
 
@@ -45,8 +57,16 @@ class WorkService(
 
   @Transactional
   fun update(id: Long, stage: String, title: String, description: String?, deadline: LocalDate?, minParticipants: Int): Mono<Work> = lockOpenWork(id, "Закрытую работу или работу закрытого заказа нельзя изменять").flatMap { work ->
-    works.update(id, stage, title, description, deadline, minParticipants)
-      .then(events.save("WORK_UPDATED", "Изменена работа: $title", work.orderId, id))
+    val changes = listOfNotNull(
+      change("stage", work.stage, stage),
+      change("title", work.title, title),
+      change("description", work.description, description),
+      change("deadline", work.deadline, deadline),
+      change("minParticipants", work.minParticipants, minParticipants),
+    )
+    if (changes.isEmpty()) return@flatMap Mono.just(work)
+    stages.ensure(work.orderId, stage).then(works.update(id, stage, title, description, deadline, minParticipants))
+      .then(events.save("WORK_UPDATED", "Изменена работа: $title", work.orderId, id, changes = changes))
       .then(get(id))
       .doOnNext { logger.info("Изменена работа id={}, orderId={}", id, work.orderId) }
   }
@@ -55,9 +75,10 @@ class WorkService(
   fun cancel(id: Long, reason: String): Mono<Work> = lockOpenWork(id, "Эту работу нельзя отменить").flatMap { work ->
     if (reason.isBlank()) throw ConflictException("Укажите причину отмены")
 
-    lifecycle.cancelExecutionsForWork(id, "Работа отменена: $reason")
+    lifecycle.cancelExecutionsForWork(id, "Работа отменена: $reason").collectList()
+      .flatMap { ids -> reactor.core.publisher.Flux.fromIterable(ids).concatMap { notifications.cancelled(it, "Работа отменена: $reason") }.then() }
       .then(works.updateStatus(id, WorkStatus.CANCELLED))
-      .then(events.save("WORK_CANCELLED", "Работа отменена. Причина: $reason", work.orderId, id))
+      .then(events.save("WORK_CANCELLED", "Работа отменена. Причина: $reason", work.orderId, id, changes = listOfNotNull(change("status", work.status, WorkStatus.CANCELLED)), reason = reason))
       .then(get(id))
       .doOnNext { logger.warn("Отменена работа id={}, orderId={}", id, work.orderId) }
   }

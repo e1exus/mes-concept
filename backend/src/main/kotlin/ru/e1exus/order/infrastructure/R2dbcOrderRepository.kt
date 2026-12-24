@@ -6,6 +6,7 @@ import org.springframework.stereotype.Repository
 import ru.e1exus.common.infrastructure.bindNullable
 import ru.e1exus.common.infrastructure.column
 import ru.e1exus.order.application.port.OrderRepository
+import ru.e1exus.order.domain.ConfigurationDocument
 import ru.e1exus.order.domain.Order
 import ru.e1exus.order.domain.OrderStatus
 import java.time.LocalDate
@@ -23,11 +24,37 @@ class R2dbcOrderRepository(private val db: DatabaseClient) : OrderRepository {
     .bind("configuration", configuration).bindNullable("description", description).bind("deadline", deadline)
     .map { it.column<Long>("id") }.one()
 
-  override fun find(id: Long) = db.sql("SELECT * FROM orders WHERE id = :id").bind("id", id).map(::order).one()
+  private val selectOrder = """
+    SELECT o.id, o.source, o.boat_model, o.configuration, o.description, o.deadline, o.status,
+      o.customer_accepted, o.cancel_reason, o.feedback, o.configuration_filename,
+      EXISTS (SELECT 1 FROM works w WHERE w.order_id = o.id) AND NOT EXISTS (
+        SELECT 1 FROM works w WHERE w.order_id = o.id AND w.status NOT IN ('COMPLETED', 'CANCELLED')
+      ) AS ready_for_handover
+    FROM orders o
+  """.trimIndent()
 
-  override fun findForUpdate(id: Long) = db.sql("SELECT * FROM orders WHERE id = :id FOR UPDATE").bind("id", id).map(::order).one()
+  override fun find(id: Long) = db.sql("$selectOrder WHERE o.id = :id").bind("id", id).map(::order).one()
 
-  override fun findAll() = db.sql("SELECT * FROM orders ORDER BY id DESC").map(::order).all()
+  override fun findForUpdate(id: Long) = db.sql("$selectOrder WHERE o.id = :id FOR UPDATE OF o").bind("id", id).map(::order).one()
+
+  override fun findAll(archived: Boolean?) = db.sql(
+    """
+    $selectOrder WHERE CAST(:archived AS BOOLEAN) IS NULL OR (o.status IN ('COMPLETED', 'CANCELLED')) = :archived
+    ORDER BY o.id DESC
+    """.trimIndent(),
+  ).bindNullable("archived", archived).map(::order).all()
+
+  override fun saveDocument(id: Long, document: ConfigurationDocument?) = db.sql(
+    """
+    UPDATE orders SET configuration_filename = :filename, configuration_document = :content WHERE id = :id
+    """.trimIndent(),
+  ).bind("id", id).bindNullable("filename", document?.filename).bindNullable("content", document?.content).then()
+
+  override fun findDocument(id: Long) = db.sql("SELECT configuration_filename, configuration_document FROM orders WHERE id = :id AND configuration_document IS NOT NULL")
+    .bind("id", id).map { ConfigurationDocument(it.column("configuration_filename"), it.column("configuration_document")) }.one()
+
+  override fun saveFeedback(id: Long, feedback: String?) = db.sql("UPDATE orders SET feedback = :feedback WHERE id = :id")
+    .bind("id", id).bindNullable("feedback", feedback).then()
 
   override fun update(id: Long, configuration: String, description: String?, deadline: LocalDate) = db.sql("UPDATE orders SET configuration = :configuration, description = :description, deadline = :deadline WHERE id = :id")
     .bind("id", id).bind("configuration", configuration).bindNullable("description", description)
@@ -52,5 +79,8 @@ class R2dbcOrderRepository(private val db: DatabaseClient) : OrderRepository {
     OrderStatus.valueOf(row.column("status")),
     row.column("customer_accepted"),
     row.get("cancel_reason", String::class.java),
+    row.get("feedback", String::class.java),
+    row.get("configuration_filename", String::class.java),
+    row.column("ready_for_handover"),
   )
 }

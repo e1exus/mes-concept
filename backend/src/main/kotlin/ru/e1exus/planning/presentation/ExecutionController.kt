@@ -14,6 +14,10 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import reactor.core.publisher.Mono
+import ru.e1exus.access.asAccount
+import ru.e1exus.access.currentAccount
+import ru.e1exus.access.requireEmployee
+import ru.e1exus.access.requirePlanning
 import ru.e1exus.common.domain.InvalidInputException
 import ru.e1exus.common.presentation.validateInput
 import ru.e1exus.planning.application.PlanningService
@@ -85,7 +89,10 @@ class ExecutionController(
       request.participantIds.isNotEmpty() && request.participantIds.all { it > 0 },
       "participantIds: укажите положительные идентификаторы участников",
     )
-    return service.propose(workId, request.creatorId, request.date, request.startTime, request.endTime, request.participantIds)
+    val actor = currentAccount()
+    actor.requirePlanning()
+    actor.requireEmployee(request.creatorId)
+    return service.propose(workId, request.creatorId, request.date, request.startTime, request.endTime, request.participantIds).asAccount(actor)
   }
 
   @GetMapping("/api/works/{workId}/executions")
@@ -139,7 +146,9 @@ class ExecutionController(
   ): Mono<ExecutionDetails> {
     validateInput(request.employeeId > 0, "employeeId: укажите положительный идентификатор")
     val accepted = request.accepted ?: throw InvalidInputException("accepted: укажите ответ на приглашение")
-    return service.respond(id, request.employeeId, accepted)
+    val actor = currentAccount()
+    actor.requireEmployee(request.employeeId)
+    return service.respond(id, request.employeeId, accepted).asAccount(actor)
   }
 
   @PostMapping("/api/executions/{id}/cancel")
@@ -159,6 +168,8 @@ class ExecutionController(
     @RequestBody request: CancelExecutionRequest,
   ): Mono<ExecutionDetails> {
     validateInput(request.reason.isNotBlank(), "reason: укажите причину отмены")
-    return service.cancel(id, request.reason)
+    val actor = currentAccount()
+    actor.requirePlanning()
+    return service.cancel(id, request.reason).asAccount(actor)
   }
 }

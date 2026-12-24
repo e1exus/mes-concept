@@ -12,6 +12,9 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import reactor.core.publisher.Mono
+import ru.e1exus.access.asAccount
+import ru.e1exus.access.currentAccount
+import ru.e1exus.access.requireOrders
 import ru.e1exus.common.presentation.validateInput
 import ru.e1exus.order.application.OrderLifecycleService
 import ru.e1exus.order.domain.Order
@@ -31,21 +34,24 @@ class OrderLifecycleController(
   @PostMapping("/{id}/accept")
   @Operation(
     summary = "Подтвердить приёмку заказчиком",
-    description = "Фиксирует, что заказчик принял результат производства. Сам заказ не завершается автоматически.",
+    description = "Подтверждает передачу и приёмку активного заказа после закрытия всех работ.",
   )
   @ApiResponses(
     value = [
       ApiResponse(responseCode = "200", description = "Приёмка подтверждена"),
       ApiResponse(responseCode = "400", description = "Некорректный идентификатор"),
       ApiResponse(responseCode = "404", description = "Заказ не найден"),
-      ApiResponse(responseCode = "409", description = "Заказ закрыт или приёмка уже подтверждена"),
+      ApiResponse(responseCode = "409", description = "Заказ не готов к передаче или приёмка уже подтверждена"),
       ApiResponse(responseCode = "500", description = "Ошибка сервера"),
     ],
   )
   fun accept(
     @Parameter(description = "Идентификатор заказа")
     @PathVariable id: Long,
-  ) = service.accept(id)
+  ) = currentAccount().let { actor ->
+    actor.requireOrders()
+    service.accept(id).asAccount(actor)
+  }
 
   @PostMapping("/{id}/complete")
   @Operation(
@@ -64,7 +70,10 @@ class OrderLifecycleController(
   fun complete(
     @Parameter(description = "Идентификатор заказа")
     @PathVariable id: Long,
-  ) = service.complete(id)
+  ) = currentAccount().let { actor ->
+    actor.requireOrders()
+    service.complete(id).asAccount(actor)
+  }
 
   @PostMapping("/{id}/cancel")
   @Operation(
@@ -86,6 +95,8 @@ class OrderLifecycleController(
     @RequestBody request: CancelOrderRequest,
   ): Mono<Order> {
     validateInput(request.reason.isNotBlank(), "reason: укажите причину отмены")
-    return service.cancel(id, request.reason)
+    val actor = currentAccount()
+    actor.requireOrders()
+    return service.cancel(id, request.reason).asAccount(actor)
   }
 }
