@@ -1,0 +1,24 @@
+/* Relief adapted from ke1221 / ancient-walrus-24 and devdariill / cuddly-quail-26, Uiverse, MIT. */
+.press {
+  --button-bg: var(--surface);
+  --button-hover: var(--highlight);
+  --button-color: var(--ink);
+  --button-hover-color: var(--ink);
+  color: var(--ink);
+  background: var(--surface);
+  border: var(--edge);
+  box-shadow: var(--lift-small);
+  font-weight: 640;
+  transition: background var(--motion), box-shadow var(--motion), transform var(--motion);
+}
+.press:not(:disabled):hover { background: var(--highlight); color: var(--ink); }
+.press:not(:disabled):active { box-shadow: var(--well-small); transform: translateY(var(--press-distance)); }
+.press:disabled { opacity: var(--disabled-opacity); }
+.state, .message { display: grid; gap: var(--gap-3); }
+.message { padding: var(--gap-6); place-items: center; color: var(--muted); text-align: center; }
+.error { color: var(--danger); }
+.feedback { color: var(--olive); }
+.feedback:empty, .error:empty { display: none; }
+
+.feedback:not(:empty) { animation: notice-in var(--card-enter) both; }
+@keyframes notice-in { from { opacity: 0; transform: translateY(var(--gap-1)); } to { opacity: 1; transform: none; } }

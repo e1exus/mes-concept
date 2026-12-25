@@ -1,0 +1,10 @@
+.page { display: grid; max-width: var(--reading); margin-inline: auto; gap: var(--gap-5); }
+.page section { display: grid; gap: var(--gap-4); }
+.page > a { display: flex; align-items: center; gap: var(--gap-2); justify-self: start; }
+.heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--gap-3); }
+.page h1 { font-size: var(--display); letter-spacing: var(--tight); line-height: 1.05; }
+.page h2 { font-size: var(--section); }
+.form, .form fieldset { display: grid; gap: var(--gap-3); align-content: start; min-inline-size: 0; }
+.form fieldset { padding: var(--gap-3); border: var(--line-edge); border-radius: var(--round-small); }
+.form legend { padding-inline: var(--gap-2); color: var(--muted); font-size: var(--small); }
+.form > button { justify-self: start; }

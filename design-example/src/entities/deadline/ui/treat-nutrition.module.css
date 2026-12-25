@@ -1,0 +1,8 @@
+.row, .metrics { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-1) var(--gap-2); }
+.row { font-size: var(--tiny); line-height: var(--facts-line-height); }
+.difficulty { border-radius: var(--round-pill); padding-inline: var(--gap-2); font-weight: var(--strong-weight); color: var(--ink); background: var(--assessment-easy); }
+.difficulty[data-level='medium'] { background: var(--assessment-medium); }
+.difficulty[data-level='hard'] { background: var(--assessment-hard); }
+.metrics { padding: 0; margin: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+.metrics dd { margin: 0; white-space: nowrap; }
+.metrics > div + div { border-inline-start: var(--line-edge); padding-inline-start: var(--gap-2); }

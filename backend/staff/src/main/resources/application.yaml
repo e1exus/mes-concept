@@ -1,0 +1,28 @@
+spring:
+  application:
+    name: staff
+  lifecycle:
+    timeout-per-shutdown-phase: 15s
+  grpc:
+    server:
+      port: 9090
+      shutdown:
+        grace-period: 10s
+  r2dbc:
+    url: ${DB_R2DBC_URL:r2dbc:postgresql://localhost:5432/boatstaff}
+    username: ${DB_USER:boat}
+    password: ${DB_PASSWORD:boat_dev_password}
+  flyway:
+    baseline-on-migrate: true
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/boatstaff}
+    user: ${DB_USER:boat}
+    password: ${DB_PASSWORD:boat_dev_password}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
+      properties:
+        max.block.ms: 2000
+        request.timeout.ms: 3000
+        delivery.timeout.ms: 8000
