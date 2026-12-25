@@ -17,6 +17,7 @@ import ru.e1exus.access.AccountForm
 import ru.e1exus.access.Accounts
 import ru.e1exus.access.Role
 import ru.e1exus.common.domain.ConflictException
+import ru.e1exus.common.domain.InvalidInputException
 import ru.e1exus.common.infrastructure.column
 import ru.e1exus.employee.infrastructure.StaffClient
 import ru.e1exus.history.application.HistoryService
@@ -118,6 +119,25 @@ class ProductionIntegrationTest @Autowired constructor(
 
     assertEquals(WorkStatus.NOT_STARTED, work.status)
     assertEquals(OrderStatus.NOT_STARTED, orders.get(order.id).await().status)
+  }
+
+  @Test
+  fun `past proposals and moves are rejected without cancelling the session`() {
+    val work = createWork(createOrder().id)
+    val employee = createAvailableEmployee("Иван")
+    val participants = listOf(employee)
+    val yesterday = LocalDate.now().minusDays(1)
+    assertThrows(InvalidInputException::class.java) {
+      planning.propose(work.id, employee, yesterday, start, end, participants).await()
+    }
+    assertThrows(InvalidInputException::class.java) {
+      planning.propose(work.id, employee, LocalDate.now(), LocalTime.MIDNIGHT, end, participants).await()
+    }
+    val id = planning.propose(work.id, employee, date, start, end, participants).await().execution.id
+    assertThrows(InvalidInputException::class.java) {
+      planning.move(id, employee, yesterday, start, end, participants, "Перенос").await()
+    }
+    assertEquals(ExecutionStatus.AGREED, planning.get(id).await().execution.status)
   }
 
   @Test

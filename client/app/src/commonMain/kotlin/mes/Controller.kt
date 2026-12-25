@@ -28,6 +28,9 @@ data class Content(
     val employees: List<Record> = emptyList(),
     val works: Map<Long, Record> = emptyMap(),
     val stages: List<Record> = emptyList(),
+    val notes: List<Record> = emptyList(),
+    val orders: Map<Long, Record> = emptyMap(),
+    val results: Map<Long, Record> = emptyMap(),
     val report: Record? = null,
     val comments: List<Record> = emptyList(),
 )
@@ -35,8 +38,9 @@ data class Content(
 data class Load(val data: Content? = null, val running: Boolean = false, val error: String? = null)
 
 class Controller(val runtime: Runtime, private val scope: CoroutineScope) {
-    var server by mutableStateOf(runtime.preference("server") ?: runtime.defaultServer)
-    var zone by mutableStateOf(runtime.preference("zone") ?: "UTC")
+    private val serverKey = "server.${runtime.defaultServer.hashCode()}"
+    var server by mutableStateOf(runtime.preference(serverKey) ?: runtime.defaultServer)
+    var zone by mutableStateOf("Europe/Moscow")
     var account by mutableStateOf<Account?>(null)
         private set
     var displayName by mutableStateOf("")
@@ -53,8 +57,12 @@ class Controller(val runtime: Runtime, private val scope: CoroutineScope) {
     val planDetail get() = page.screen == Screen.SESSION && stack.getOrNull(stack.lastIndex - 1)?.screen == Screen.PLAN
     val canBack get() = stack.size > 1
 
+    var now by mutableStateOf(runtime.now(zone))
     var day by mutableStateOf(runtime.now(zone).take(10))
         private set
+    internal var resizingInterval = false
+    var planSearch by mutableStateOf("")
+    var planStatus by mutableStateOf("Актуальные")
     var mine by mutableStateOf(false)
         private set
     var employeeFilter by mutableStateOf<Long?>(null)
@@ -78,17 +86,30 @@ class Controller(val runtime: Runtime, private val scope: CoroutineScope) {
     var pendingFile by mutableStateOf<Transfer?>(null)
         private set
     private val loads = mutableStateMapOf<Page, Load>()
+    var unread by mutableIntStateOf(0)
+        private set
+    var visible by mutableStateOf(true)
+    private var lastNotices: List<Record>? = null
+    private var noticeVersion = 0
+    private val marking = mutableStateListOf<Long>()
+    val readingNotices get() = marking.isNotEmpty()
     private var reading: Job? = null
     private var looking: Job? = null
 
     fun state(key: Page = page) = loads[key] ?: Load(running = true)
     fun message(text: String?) { notice = text }
 
+    fun resetServer() {
+        server = runtime.defaultServer
+        runtime.preference(serverKey, server)
+        loginMessage = null
+    }
+
     fun login(username: String, password: String) {
         if (signingIn) return
         val base = server.trim().trimEnd('/')
-        if (!runtime.validServer(base) || !runtime.validZone(zone.trim())) {
-            loginMessage = "Укажите адрес сервера и часовую зону, например UTC."
+        if (!runtime.validServer(base)) {
+            loginMessage = "Не удалось подключиться. Проверьте адрес сервера."
             return
         }
         if (username.isBlank() || password.isBlank()) {
@@ -102,24 +123,30 @@ class Controller(val runtime: Runtime, private val scope: CoroutineScope) {
             try {
                 val value = Api(base, runtime.transport).json("/api/session/login", "POST", fields("username" to username.trim(), "password" to password))
                 val session = Api(base, runtime.transport, value.record().text("accessToken"))
-                val user = Account(session.get("/api/session"))
+                val accountData = session.get("/api/session")
+                val user = Account(accountData)
+                zone = accountData.text("productionZone").takeIf(runtime::validZone) ?: "Europe/Moscow"
+                now = runtime.now(zone)
                 val next = base to user.id
                 if (identity != next || !permitted(section, user)) {
                     form = null
                     confirmation = null
                     stack = listOf(Page(if (user.admin) Screen.ORDERS else Screen.PLAN))
                     mine = user.employee != null && !user.planning && !user.orders
+                    planSearch = ""
+                    planStatus = "Актуальные"
                     employeeFilter = null
                     archived = false
-                    day = runtime.now(zone.trim()).take(10)
+                    day = runtime.now(zone).take(10)
                     week = day
                     conflicts = emptyList()
                 }
-                zone = zone.trim()
-                runtime.preference("server", base)
-                runtime.preference("zone", zone)
+                runtime.preference(serverKey, base)
                 api = session
                 identity = next
+                unread = 0
+                lastNotices = null
+                marking.clear()
                 account = user
                 displayName = user.username
                 user.employee?.let { id ->
@@ -128,13 +155,16 @@ class Controller(val runtime: Runtime, private val scope: CoroutineScope) {
                             val name = session.get("/api/employees/$id").text("name")
                             if (api === session && name.isNotBlank()) displayName = name
                         } catch (_: ApiError) {
-                            // Staff may be unavailable while authentication and the production API work.
                         }
                     }
                 }
                 refresh()
             } catch (e: ApiError) {
-                loginMessage = if (e.status == 401) "Проверьте логин и пароль." else e.message
+                loginMessage = when (e.status) {
+                    400, 401, 403, 422 -> "Проверьте логин и пароль."
+                    429 -> "Слишком много попыток. Попробуйте позже."
+                    else -> "Не удалось войти. Проверьте подключение и повторите попытку."
+                }
             } finally {
                 signingIn = false
             }
@@ -223,18 +253,29 @@ class Controller(val runtime: Runtime, private val scope: CoroutineScope) {
     fun selectExtended(value: Boolean) { extended = value; refresh() }
     fun selectWeek(value: String) { week = value }
 
+    fun refreshCurrent() {
+        val session = api ?: return
+        if (busy || form != null || confirmation != null || state().running) return
+        refresh()
+        if (planDetail) scope.launch { refreshPlan(session) }
+    }
+
     fun refresh(target: Page = page) {
         val session = api ?: return
         val user = account ?: return
         reading?.cancel()
         val previous = state(target).data
+        val version = noticeVersion
         loads[target] = Load(previous, running = true)
         reading = scope.launch {
             try {
-                loads[target] = Load(load(session, user, target))
+                val data = load(session, user, target)
+                if (target.screen == Screen.NOTICES && version != noticeVersion) return@launch
+                loads[target] = Load(data)
+                if (target.screen == Screen.NOTICES) updateNotices(data.list)
             } catch (e: ApiError) {
                 if (e.status == 401) expire()
-                else loads[target] = Load(if (e.status == 403 || e.status == 404) null else previous, error = e.message)
+                else if (state(target).running) loads[target] = Load(if (e.status == 403 || e.status == 404) null else previous, error = e.message)
             }
         }
     }
@@ -246,23 +287,36 @@ class Controller(val runtime: Runtime, private val scope: CoroutineScope) {
         emptyList()
     }
 
+    private suspend fun reports(api: Api, items: List<Record>): Map<Long, Record> =
+        coroutineScope {
+            val now = runtime.now(zone)
+            val gate = Semaphore(5)
+            items.map { it.execution() }.filter { it.text("status") == "AGREED" &&
+                "${it.text("date")}T${it.text("endTime")}" <= now }.mapNotNull { it.id() }.map { id ->
+                async { id to gate.withPermit { api.optional("/api/executions/$id/result") } }
+            }.awaitAll().mapNotNull { (id, value) -> value?.let { id to it } }.toMap()
+        }
+
     private suspend fun load(api: Api, user: Account, page: Page): Content = when (page.screen) {
         Screen.PLAN -> coroutineScope {
-            val employee = if (mine) user.employee else employeeFilter
             val names = async { people(api) }
-            val items = api.list("/api/plan?date=$day" + (employee?.let { "&employeeId=$it" } ?: ""))
+            val items = api.list(planPath())
             val gate = Semaphore(5)
             val work = items.mapNotNull { it.execution().id("workId") }.distinct().map { id ->
                 async { id to gate.withPermit { api.optional("/api/works/$id") } }
             }.awaitAll().mapNotNull { (id, value) -> value?.let { id to it } }.toMap()
-            Content(list = items, employees = names.await(), works = work)
+            val orders = if (user.orders) work.values.mapNotNull { it.id("orderId") }.distinct().map { id ->
+                async { id to gate.withPermit { api.optional("/api/orders/$id") } }
+            }.awaitAll().mapNotNull { (id, value) -> value?.let { id to it } }.toMap() else emptyMap()
+            Content(list = items, employees = names.await(), works = work, orders = orders, results = reports(api, items))
         }
         Screen.ORDERS -> Content(list = api.list("/api/orders?archived=$archived"))
         Screen.ORDER -> coroutineScope {
             val item = api.get(page.path)
             val items = async { api.list("${page.path}/works") }
-            val stages = async { if (item.closed()) emptyList() else api.list("${page.path}/stages") }
-            Content(item, items.await(), stages = stages.await())
+            val stages = async { api.list("${page.path}/stages") }
+            val notes = async { api.list("${page.path}/notes") }
+            Content(item, items.await(), stages = stages.await(), notes = notes.await())
         }
         Screen.WORK -> coroutineScope {
             val item = async { api.get(page.path) }
@@ -270,7 +324,9 @@ class Controller(val runtime: Runtime, private val scope: CoroutineScope) {
             val names = async { people(api) }
             val work = item.await()
             val stages = if (user.orders && !work.closed()) api.list("/api/orders/${work.id("orderId")}/stages") else emptyList()
-            Content(work, list.await(), names.await(), stages = stages)
+            val sessions = list.await()
+            Content(work, sessions, names.await(), stages = stages, notes = api.list("${page.path}/notes"),
+                results = reports(api, sessions))
         }
         Screen.SESSION -> coroutineScope {
             val session = api.get(page.path)
@@ -293,8 +349,100 @@ class Controller(val runtime: Runtime, private val scope: CoroutineScope) {
         Screen.NOTES -> Content(list = api.list(page.path))
     }
 
+    private fun updateNotices(items: List<Record>) {
+        lastNotices = items
+        unread = items.count { it.text("readAt").isBlank() }
+        if (page.screen == Screen.NOTICES) loads[page] = Load(Content(list = items))
+    }
+
+    fun readAllNotices() {
+        val ids = lastNotices.orEmpty().filter { it.text("readAt").isBlank() }.mapNotNull { it.id() }
+        readNotices(ids)
+    }
+
+    fun readNotice(id: Long) = readNotices(listOf(id))
+
+    private fun readNotices(ids: List<Long>) {
+        val session = api ?: return
+        val pending = ids.filterNot { it in marking }
+        if (pending.isEmpty()) return
+        marking.addAll(pending)
+        scope.launch {
+            var failed = false
+            try {
+                for (id in pending) {
+                    if (api !== session) return@launch
+                    try {
+                        val read = session.json("/api/notifications/$id/read", "POST").record()
+                        if (api !== session) return@launch
+                        noticeVersion++
+                        updateNotices(lastNotices.orEmpty().map { if (it.id() == id) read else it })
+                    } catch (e: ApiError) {
+                        if (api !== session) return@launch
+                        if (e.status == 401) { expire(); return@launch }
+                        failed = true
+                        if (e.uncertain) break
+                    }
+                }
+                if (failed) notice = "Не все уведомления отмечены. Попробуйте ещё раз."
+            } finally {
+                if (api === session) marking.removeAll(pending.toSet())
+            }
+        }
+    }
+
+    private fun planPath(): String {
+        val employee = if (mine) account?.employee else employeeFilter
+        return "/api/plan?date=$day" + (employee?.let { "&employeeId=$it" } ?: "")
+    }
+
+    suspend fun sync(full: Boolean) {
+        val session = api ?: return
+        val user = account ?: return
+        val target = page
+        val request = reading
+        val version = noticeVersion
+        fun current() = api === session && target == page && request === reading && !busy && form == null && confirmation == null
+        if (!current() || request?.isActive == true) return
+        try {
+            val items = session.list("/api/notifications")
+            if (!current() || version != noticeVersion) return
+            val changed = lastNotices != null && items != lastNotices
+            updateNotices(items)
+            if (target.screen == Screen.NOTICES) return
+            val plan = Page(Screen.PLAN)
+            val onPlan = planDetail || target == plan
+            val planChanged = onPlan && (changed || full || session.list(planPath()) != state(plan).data?.list)
+            val previous = state(target).data
+            val reload = planChanged || changed || full || previous == null || when (target.screen) {
+                Screen.SESSION -> session.get(target.path) != previous.item ||
+                    (previous.report == null && previous.item.execution().let {
+                        it.text("status") == "AGREED" && "${it.text("date")}T${it.text("endTime")}" <= now
+                    } && session.optional("${target.path}/result") != null)
+                Screen.WORK -> session.list("${target.path}/executions") != previous.list
+                Screen.ORDER -> session.list("${target.path}/works") != previous.list
+                Screen.ORDERS -> true
+                else -> false
+            }
+            if (reload && current()) {
+                val data = load(session, user, target)
+                if (!current()) return
+                loads[target] = Load(data)
+                if (planDetail) {
+                    val updated = load(session, user, plan)
+                    if (current()) loads[plan] = Load(updated)
+                }
+            }
+        } catch (e: ApiError) {
+            if (current() && e.status == 401) expire()
+        }
+    }
+
     fun edit(draft: Draft) {
-        if (!busy) { notice = null; form = draft }
+        if (busy) return
+        draft.suggestSlot(runtime, runtime.now(zone))
+        notice = null
+        form = draft
     }
     fun closeForm() {
         if (busy) return
@@ -305,7 +453,7 @@ class Controller(val runtime: Runtime, private val scope: CoroutineScope) {
 
     fun candidates(draft: Draft) {
         val session = api ?: return
-        if (draft.finding || !draft.checkTime(runtime)) return
+        if (!draft.checkTime(runtime, runtime.now(zone))) return
         val stamp = draft.candidateKey()
         draft.finding = true
         draft.error = null
@@ -314,18 +462,21 @@ class Controller(val runtime: Runtime, private val scope: CoroutineScope) {
         looking = scope.launch {
             try {
                 val items = session.list("/api/plan/employees?date=${draft["date"]}&startTime=${draft["startTime"]}&endTime=${draft["endTime"]}")
-                if (stamp == draft.candidateKey()) draft.candidates = items
+                if (stamp != draft.candidateKey()) return@launch
+                val free = items.filter(draft::eligible)
+                draft.selected = draft.selected.intersect(free.mapNotNull { it.obj("employee").id() }.toSet())
+                draft.candidates = free
             } catch (e: ApiError) {
                 if (e.status == 401) expire() else draft.error = e.message
             } finally {
-                draft.finding = false
+                if (isActive) draft.finding = false
             }
         }
     }
 
     fun submit(draft: Draft) {
         if (busy || draft.uncertain != null) return
-        val cmd = draft.command(runtime) ?: return
+        val cmd = draft.command(runtime, runtime.now(zone)) ?: return
         if (cmd.confirm != null) ask(cmd) else execute(cmd)
     }
 
@@ -340,6 +491,15 @@ class Controller(val runtime: Runtime, private val scope: CoroutineScope) {
         scope.launch {
             var next: Page? = null
             try {
+                if (draft?.scheduling == true) {
+                    draft.before = try {
+                        session.list(command.verifyPath).mapNotNull { it.execution().id() }.toSet()
+                    } catch (e: ApiError) {
+                        if (e.status == 401) expire() else draft.error = "Не удалось обновить список сессий. Изменения не отправлены. Повторите попытку."
+                        return@launch
+                    }
+                }
+                if (draft?.scheduling == true && !draft.checkTime(runtime, runtime.now(zone))) return@launch
                 val result = session.json(command.path, command.method, command.data)
                 if (command.availability) conflicts = result.records().ifEmpty { result.record().rows("conflicts") }
                 next = command.next?.invoke(result)
@@ -360,7 +520,19 @@ class Controller(val runtime: Runtime, private val scope: CoroutineScope) {
             }
             if (account != null) {
                 if (next != null) open(next) else if (form == null) refresh()
+                if (planDetail && form == null) refreshPlan(session)
             }
+        }
+    }
+
+    private suspend fun refreshPlan(session: Api) {
+        val plan = Page(Screen.PLAN)
+        val user = account ?: return
+        try {
+            val data = load(session, user, plan)
+            if (api === session && planDetail) loads[plan] = Load(data)
+        } catch (e: ApiError) {
+            if (api === session && e.status == 401) expire()
         }
     }
 
@@ -377,9 +549,15 @@ class Controller(val runtime: Runtime, private val scope: CoroutineScope) {
                 val result = try { session.json(path) } catch (e: ApiError) {
                     if (e.status == 404) null else throw e
                 }
-                if (command.verified?.invoke(result) == true) {
+                val match = if (draft.scheduling && !draft.retryAfterCheck) result.records().singleOrNull { row ->
+                    val item = row.execution()
+                    item.id() !in draft.before && item.id("creatorId") == account?.employee &&
+                        item.text("date") == draft["date"] && item.period() == "${draft["startTime"]}–${draft["endTime"]}" &&
+                        row.rows("participants").mapNotNull { it.id("employeeId") }.toSet() == draft.selected
+                } else null
+                if (match != null || command.verified?.invoke(result) == true) {
                     notice = "Состояние подтверждено сервером."
-                    next = result?.let { command.next?.invoke(it) }
+                    next = (match ?: result)?.let { command.next?.invoke(it) }
                     form = null
                 } else {
                     draft.checkResult = if (result is kotlinx.serialization.json.JsonArray) {
@@ -392,7 +570,10 @@ class Controller(val runtime: Runtime, private val scope: CoroutineScope) {
             } finally {
                 busy = false
             }
-            if (account != null) { if (next != null) open(next) else refresh() }
+            if (account != null) {
+                if (next != null) open(next) else refresh()
+                if (planDetail) refreshPlan(session)
+            }
         }
     }
 

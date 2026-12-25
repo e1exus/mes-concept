@@ -65,21 +65,21 @@ class R2dbcExecutionRepository(private val db: DatabaseClient) : ExecutionReposi
       SELECT e.* FROM executions e
       JOIN execution_participants p ON p.execution_id = e.id
       WHERE p.employee_id = :employeeId AND e.status = 'AGREED'
-        AND e.date + e.start_time > LOCALTIMESTAMP
+        AND e.date + e.start_time > :now
         AND NOT EXISTS (SELECT 1 FROM execution_results r WHERE r.execution_id = e.id)
       ORDER BY e.id
     """.trimIndent(),
-  ).bind("employeeId", employeeId).map(::execution).all()
+  ).bind("now", java.time.LocalDateTime.now()).bind("employeeId", employeeId).map(::execution).all()
 
   override fun findFutureSessions(employeeId: Long) = db.sql(
     """
     SELECT e.* FROM executions e JOIN execution_participants p ON p.execution_id = e.id
     WHERE p.employee_id = :employee AND e.status IN ('PROPOSED', 'AGREED')
-      AND e.date + e.start_time > LOCALTIMESTAMP
+      AND e.date + e.start_time > :now
       AND NOT EXISTS (SELECT 1 FROM execution_results r WHERE r.execution_id = e.id)
     ORDER BY e.id
     """.trimIndent(),
-  ).bind("employee", employeeId).map(::execution).all()
+  ).bind("now", java.time.LocalDateTime.now()).bind("employee", employeeId).map(::execution).all()
 
   override fun findByDate(date: LocalDate, employeeId: Long?) = db.sql(
     """

@@ -30,7 +30,9 @@ data class Account(
   val manageOrders: Boolean,
   val plan: Boolean,
   val enabled: Boolean,
-)
+) {
+  val productionZone: String get() = java.time.ZoneId.systemDefault().id
+}
 
 data class AccountForm(
   val employeeId: Long? = null,

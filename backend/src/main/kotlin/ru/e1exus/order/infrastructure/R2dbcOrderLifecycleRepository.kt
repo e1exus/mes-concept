@@ -30,16 +30,16 @@ class R2dbcOrderLifecycleRepository(private val db: DatabaseClient) : OrderLifec
 
   override fun cancelOpenExecutions(orderId: Long, reason: String) = db.sql(
     cancelExecutions("e.work_id IN (SELECT id FROM works WHERE order_id = :orderId)"),
-  ).bind("reason", reason).bind("orderId", orderId).map(::cancellation).all()
+  ).bind("now", java.time.LocalDateTime.now()).bind("reason", reason).bind("orderId", orderId).map(::cancellation).all()
 
   override fun cancelExecutionsForWork(workId: Long, reason: String) = db.sql(
     cancelExecutions("e.work_id = :workId"),
-  ).bind("reason", reason).bind("workId", workId).map(::cancellation).all()
+  ).bind("now", java.time.LocalDateTime.now()).bind("reason", reason).bind("workId", workId).map(::cancellation).all()
 
   private fun cancelExecutions(scope: String) = """
     WITH previous AS (
       SELECT e.id, e.status FROM executions e
-      WHERE $scope AND e.status IN ('PROPOSED', 'AGREED') AND e.date + e.start_time > LOCALTIMESTAMP
+      WHERE $scope AND e.status IN ('PROPOSED', 'AGREED') AND e.date + e.start_time > :now
         AND NOT EXISTS (SELECT 1 FROM execution_results r WHERE r.execution_id = e.id)
       FOR UPDATE
     )

@@ -13,6 +13,7 @@ import ru.e1exus.planning.application.port.ExecutionRepository
 import ru.e1exus.planning.domain.Execution
 import ru.e1exus.planning.domain.ExecutionStatus
 import java.time.Duration
+import ru.e1exus.common.presentation.requireFutureStart
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -38,6 +39,7 @@ class AvailabilityPlanning(
 ) {
   private val transaction = TransactionalOperator.create(transactionManager)
   fun candidates(date: LocalDate, start: LocalTime, end: LocalTime): Flux<Candidate> {
+    requireFutureStart(date, start)
     if (end <= start) throw ConflictException("Время окончания должно быть позже начала")
     return staff.list().flatMapMany { employees ->
       staff.unavailable(employees.map { it.id }, date, start, end).flatMapMany { unavailable ->
@@ -51,6 +53,9 @@ class AvailabilityPlanning(
 
   fun update(employeeId: Long, intervalId: Long, date: LocalDate, start: LocalTime, end: LocalTime): Mono<AvailabilityChangeResult<Availability>> = transaction.transactional(
     executions.lockParticipant(employeeId).then(staff.listAvailability(employeeId)).flatMap { intervals ->
+      if (intervals.none { it.id == intervalId && it.date == date && it.startTime == start && date.atTime(end).isAfter(LocalDateTime.now()) }) {
+        requireFutureStart(date, start)
+      }
       staff.updateAvailability(employeeId, intervalId, date, start, end).flatMap { updated ->
         reconcile(employeeId, intervals.filter { it.id != intervalId } + updated).map { updated to it }
       }

@@ -30,7 +30,10 @@ kotlin {
         androidMain { dependsOn(jvmSharedMain) }
         val desktopMain by getting {
             dependsOn(jvmSharedMain)
-            dependencies { implementation(compose.desktop.currentOs) }
+            dependencies {
+                implementation(compose.desktop.currentOs)
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
+            }
         }
     }
 }

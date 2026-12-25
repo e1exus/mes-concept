@@ -28,6 +28,7 @@ import ru.e1exus.employee.domain.Employee
 import ru.e1exus.employee.infrastructure.StaffClient
 import ru.e1exus.planning.application.AvailabilityConflict
 import ru.e1exus.planning.application.AvailabilityPlanning
+import ru.e1exus.common.presentation.requireFutureStart
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -127,6 +128,7 @@ class EmployeeController(
     @RequestBody request: AvailabilityRequest,
   ) = currentAccount().let { actor ->
     actor.requireEmployee(id)
+    requireFutureStart(request.date, request.startTime)
     service.addAvailability(id, request.date, request.startTime, request.endTime).asAccount(actor)
   }
 

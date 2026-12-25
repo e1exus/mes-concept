@@ -19,6 +19,7 @@ import ru.e1exus.planning.domain.ExecutionDetails
 import ru.e1exus.planning.domain.ExecutionStatus
 import ru.e1exus.work.application.port.WorkRepository
 import ru.e1exus.work.domain.Work
+import ru.e1exus.common.presentation.requireFutureStart
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -43,13 +44,17 @@ class PlanningService(
     end: LocalTime,
     participantIds: List<Long>,
   ): Mono<ExecutionDetails> = lockOpenWork(workId).flatMap { work ->
+    requireFutureStart(date, start)
     if (end <= start) throw ConflictException("Время окончания должно быть позже начала")
     if (participantIds.distinct().size != participantIds.size) throw ConflictException("Сотрудники не должны повторяться")
     if (participantIds.size < work.minParticipants) throw ConflictException("Недостаточно участников для работы")
 
     lockParticipants(participantIds)
       .then(checkAvailability(participantIds, date, start, end, creatorId))
-      .then(executions.create(workId, creatorId, date, start, end))
+      .then(Mono.defer {
+        requireFutureStart(date, start)
+        executions.create(workId, creatorId, date, start, end)
+      })
       .flatMap { id ->
         Flux.fromIterable(participantIds).concatMap { employeeId ->
           executions.addParticipant(id, employeeId, true.takeIf { employeeId == creatorId })
@@ -81,6 +86,7 @@ class PlanningService(
             if (participant.accepted != null) throw ConflictException("Сотрудник уже ответил на приглашение")
 
             if (accepted) {
+              requireFutureStart(locked.date, locked.startTime)
               acceptInvitation(locked, work, employeeId, participants.map { it.employeeId })
             } else {
               executions.respond(id, employeeId, false)
@@ -129,6 +135,7 @@ class PlanningService(
     ids: List<Long>,
     reason: String,
   ): Mono<ExecutionDetails> = executions.find(id).orNotFound("Выполнение не найдено").flatMap { execution ->
+    requireFutureStart(date, start)
     lockOpenWork(execution.workId).flatMap { work ->
       executions.findParticipants(id).map { it.employeeId }.collectList()
         .flatMap { lockParticipants((it + ids).distinct()) }
@@ -179,7 +186,10 @@ class PlanningService(
   private fun acceptInvitation(execution: Execution, work: Work, employeeId: Long, participantIds: List<Long>): Mono<Void> {
     val id = execution.id
     return checkAvailability(participantIds, execution.date, execution.startTime, execution.endTime)
-      .then(executions.respond(id, employeeId, true))
+      .then(Mono.defer {
+        requireFutureStart(execution.date, execution.startTime)
+        executions.respond(id, employeeId, true)
+      })
       .then(events.save("INVITATION_ACCEPTED", "Сотрудник $employeeId принял приглашение", work.orderId, work.id, changes = listOfNotNull(change("accepted", null, true)), extended = true))
       .then(agreeIfReady(id, work))
       .doOnSuccess { logger.info("Сотрудник id={} принял приглашение на сессию id={}", employeeId, id) }

@@ -3,6 +3,7 @@ x-db-env: &db-env
   DB_PASSWORD: ${DB_PASSWORD:-boat_dev_password}
 
 x-production-env: &production-env
+  TZ: ${PRODUCTION_ZONE:-Europe/Moscow}
   <<: *db-env
   DB_R2DBC_URL: r2dbc:postgresql://postgres:5432/boatproduction
   DB_URL: jdbc:postgresql://postgres:5432/boatproduction

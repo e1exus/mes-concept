@@ -15,6 +15,7 @@ import ru.e1exus.order.domain.OrderStatus
 import ru.e1exus.work.application.port.WorkRepository
 import ru.e1exus.work.domain.Work
 import ru.e1exus.work.domain.WorkStatus
+import ru.e1exus.common.presentation.validateDeadline
 import java.time.LocalDate
 
 @Service
@@ -30,6 +31,7 @@ class WorkService(
 
   @Transactional
   fun create(orderId: Long, stage: String, title: String, description: String?, deadline: LocalDate?, minParticipants: Int): Mono<Work> = lockOrder(orderId).flatMap { order ->
+    validateDeadline(deadline)
     if (order.isClosed()) throw ConflictException("Нельзя добавить работу в закрытый заказ")
 
     stages.ensure(orderId, stage).then(works.create(orderId, stage, title, description, deadline, minParticipants)).flatMap { id ->
@@ -57,6 +59,7 @@ class WorkService(
 
   @Transactional
   fun update(id: Long, stage: String, title: String, description: String?, deadline: LocalDate?, minParticipants: Int): Mono<Work> = lockOpenWork(id, "Закрытую работу или работу закрытого заказа нельзя изменять").flatMap { work ->
+    if (work.deadline != deadline) validateDeadline(deadline)
     val changes = listOfNotNull(
       change("stage", work.stage, stage),
       change("title", work.title, title),

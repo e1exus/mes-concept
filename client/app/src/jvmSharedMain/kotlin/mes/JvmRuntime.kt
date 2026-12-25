@@ -9,7 +9,6 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -57,7 +56,10 @@ abstract class JvmRuntime(private val localHttp: Boolean) : Runtime {
             (uri.scheme == "https" || (localHttp && uri.scheme == "http"))
     }.getOrDefault(false)
 
-    override fun now(zone: String) = LocalDateTime.now(ZoneId.of(zone)).truncatedTo(ChronoUnit.SECONDS).toString()
+    override fun timestamp(value: String, zone: String) = runCatching {
+        Instant.parse(value).atZone(ZoneId.of(zone)).format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
+    }.getOrElse { value.replace('T', ' ').take(16) }
+    override fun now(zone: String) = LocalDateTime.now(ZoneId.of(zone)).format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
     override fun validZone(zone: String) = runCatching { ZoneId.of(zone) }.isSuccess
     override fun dateOffset(date: String, days: Long) = LocalDate.parse(date).plusDays(days).toString()
     override fun monday(date: String) = LocalDate.parse(date).let { it.minusDays(it.dayOfWeek.value.toLong() - 1).toString() }

@@ -111,12 +111,12 @@ class Notifications(private val db: DatabaseClient, private val events: EventRep
       JOIN execution_participants p ON p.execution_id = e.id
       CROSS JOIN (VALUES ('RESULT_REQUEST', 'Сохраните результат сессии', INTERVAL '0 hours'),
                          ('RESULT_REMINDER', 'По сессии ещё нет результата', INTERVAL '24 hours')) AS r(kind, message, wait)
-      WHERE e.status = 'AGREED' AND p.accepted IS TRUE AND e.date + e.end_time + r.wait <= LOCALTIMESTAMP
+      WHERE e.status = 'AGREED' AND p.accepted IS TRUE AND e.date + e.end_time + r.wait <= :now
         AND w.status IN ('NOT_STARTED', 'IN_PROGRESS') AND o.status NOT IN ('CANCELLED', 'COMPLETED')
         AND NOT EXISTS (SELECT 1 FROM execution_results x WHERE x.execution_id = e.id)
       ON CONFLICT (dedup_key) DO NOTHING RETURNING *
         """.trimIndent(),
-      ),
+      ).bind("now", java.time.LocalDateTime.now()),
     )
   }
 

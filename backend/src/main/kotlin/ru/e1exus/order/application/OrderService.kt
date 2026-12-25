@@ -12,6 +12,7 @@ import ru.e1exus.history.application.port.EventRepository
 import ru.e1exus.order.application.port.OrderRepository
 import ru.e1exus.order.domain.ConfigurationDocument
 import ru.e1exus.order.domain.Order
+import ru.e1exus.common.presentation.validateDeadline
 import java.time.LocalDate
 
 @Service
@@ -23,6 +24,7 @@ class OrderService(
 
   @Transactional
   fun create(source: String, model: String, configuration: String, description: String?, deadline: LocalDate, document: ConfigurationDocument? = null): Mono<Order> {
+    validateDeadline(deadline)
     if (configuration.isBlank() && document == null) throw InvalidInputException("Укажите текст конфигурации или приложите документ")
     return orders.create(source, model, configuration, description, deadline).flatMap { id ->
       saveDocument(id, document).then(events.save("ORDER_CREATED", "Создан заказ", id)).then(get(id))
@@ -47,6 +49,7 @@ class OrderService(
 
   @Transactional
   fun update(id: Long, configuration: String, description: String?, deadline: LocalDate, reason: String?, document: ConfigurationDocument? = null, removeDocument: Boolean = false, boatModel: String? = null, source: String? = null): Mono<Order> = orders.findForUpdate(id).orNotFound("Заказ не найден").flatMap { order ->
+    if (order.deadline != deadline) validateDeadline(deadline)
     if (order.isClosed()) throw ConflictException("Закрытый заказ нельзя изменять")
     if (boatModel != null && boatModel != order.boatModel || source != null && source != order.source) {
       throw ConflictException("Модель и источник заказа изменить нельзя")

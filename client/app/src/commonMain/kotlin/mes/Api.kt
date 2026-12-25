@@ -32,10 +32,11 @@ fun interface Transport {
 
 interface Runtime {
     val transport: Transport
-    val defaultServer: String
+    val defaultServer: String get() = "https://45.95.235.85"
     fun preference(key: String): String?
     fun preference(key: String, value: String)
     fun validServer(url: String): Boolean
+    fun timestamp(value: String, zone: String): String = value.take(16)
     fun now(zone: String): String
     fun validZone(zone: String): Boolean
     fun dateOffset(date: String, days: Long): String
@@ -116,3 +117,21 @@ fun Record.closed() = text("status") in setOf("COMPLETED", "CANCELLED")
 fun Record.period() = "${text("startTime").take(5)}–${text("endTime").take(5)}"
 fun Record.execution() = get("execution").record().ifEmptyRecord(this)
 private fun Record.ifEmptyRecord(fallback: Record) = if (isEmpty()) fallback else this
+
+fun Record.statusName(order: Boolean = false) = when (val status = text("status")) {
+    "NOT_STARTED" -> if (order) "Не начат" else "Не начата"
+    "CANCELLED" -> if (order) "Отменён" else "Отменена"
+    "COMPLETED" -> if (order) "Завершён" else "Завершена"
+    else -> statusLabel(status)
+}
+
+fun resultLabel(code: String) = when (code) {
+    "WORKED" -> "Поработали"
+    "COMPLETED" -> "Завершили"
+    else -> "Не приступили"
+}
+
+fun Runtime.dayTitle(date: String): String {
+    val days = listOf("Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье")
+    return days[((dateMillis(date) - dateMillis(monday(date))) / 86400000).toInt()] + ", " + formatDate(date)
+}

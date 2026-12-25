@@ -37,9 +37,10 @@ class Draft(
     val title: String,
     val page: Page,
     val inputs: List<Field>,
-    initial: Map<String, String> = emptyMap(),
+    private val initial: Map<String, String> = emptyMap(),
     val submitTitle: String = "Сохранить",
     val scheduling: Boolean = false,
+    val newInterval: Boolean = false,
     val minimum: Int = 0,
     val currentSession: Long? = null,
     val attachmentName: String = "",
@@ -52,6 +53,8 @@ class Draft(
     val errors = mutableStateMapOf<String, String>()
     var selected by mutableStateOf(members)
     var candidates by mutableStateOf<List<Record>?>(null)
+    private val originalDeadline = initial["deadline"]
+    var before = emptySet<Long>()
     var finding by mutableStateOf(false)
     var file by mutableStateOf<Transfer?>(null)
     var removeFile by mutableStateOf(false)
@@ -68,7 +71,11 @@ class Draft(
         values[key] = value
         errors.remove(key)
         changed = true
-        if (key in timeKeys) candidates = null
+        if (key in timeKeys) {
+            candidates = null
+            error = null
+            timeKeys.forEach { errors.remove(it) }
+        }
     }
     fun raw(key: String) = values[key].orEmpty()
     fun candidateKey() = timeKeys.joinToString("/") { this[it] }
@@ -79,25 +86,49 @@ class Draft(
     fun eligible(item: Record): Boolean = item.flag("available") &&
         item.values("conflicts").all { currentSession != null && it.toLongOrNull() == currentSession }
 
-    fun checkTime(runtime: Runtime): Boolean {
+    fun suggestSlot(runtime: Runtime, now: String) {
+        if ((!scheduling && !newInterval) || "${this["date"]}T${this["startTime"]}" > now) return
+        val hour = now.substring(11, 13).toInt() + 1
+        val today = now.take(10)
+        values["date"] = if (hour < 22) today else runtime.dateOffset(today, 1)
+        val start = if (hour < 22) maxOf(9, hour) else 9
+        values["startTime"] = start.toString().padStart(2, '0') + ":00"
+        values["endTime"] = "${start + 2}:00"
+    }
+
+    fun pastStart(now: String): Boolean {
+        val unchanged = !scheduling && !newInterval && initial["date"] == this["date"] && initial["startTime"] == this["startTime"]
+        if (unchanged && "${this["date"]}T${this["endTime"]}" > now) return false
+        return validTime(this["startTime"]) && "${this["date"]}T${this["startTime"]}" <= now
+    }
+
+    fun checkTime(runtime: Runtime, now: String): Boolean {
+        timeKeys.forEach { errors.remove(it) }
         if (!validDate(runtime, this["date"])) errors["date"] = "Выберите дату."
         if (!validTime(this["startTime"])) errors["startTime"] = "Введите время в формате ЧЧ:ММ."
+        if (this["date"] < now.take(10)) errors["date"] = "Выберите сегодня или более позднюю дату."
+        else if (pastStart(now)) {
+            errors["startTime"] = "Выберите время позже ${now.substring(11, 16)}."
+        }
         if (!validTime(this["endTime"]) || this["endTime"] <= this["startTime"]) {
             errors["endTime"] = "Окончание должно быть позже начала."
         }
         return timeKeys.none { it in errors }
     }
 
-    fun command(runtime: Runtime): Command? {
+    fun command(runtime: Runtime, now: String): Command? {
         errors.clear()
         error = null
         for (field in inputs) {
             val value = this[field.key]
             if (value.isBlank() && field.required) errors[field.key] = "Заполните поле."
+            else if (field.key in setOf("stage", "title") && value.length > 200) errors[field.key] = "Допустимо до 200 символов."
             else if (value.isNotEmpty() && field.kind == "date" && !validDate(runtime, value)) errors[field.key] = "Укажите существующую дату."
+            else if (field.key == "deadline" && value.isNotEmpty() && value != originalDeadline && value < now.take(10))
+                errors[field.key] = "Срок не может быть в прошлом."
             else if (value.isNotEmpty() && field.kind == "number" && (value.toIntOrNull() ?: 0) < 1) errors[field.key] = "Введите целое число от 1."
         }
-        if (scheduling || inputs.any { it.key == "startTime" }) checkTime(runtime)
+        if (scheduling || inputs.any { it.key == "startTime" }) checkTime(runtime, now)
         if (scheduling && errors.isEmpty()) {
             val available = candidates?.filter(::eligible)?.mapNotNull { it.obj("employee").id() }.orEmpty()
             if (candidates == null) error = "Сначала проверьте доступность участников."
@@ -121,9 +152,9 @@ private fun input(value: Record, vararg names: String) = names.associateWith(val
 private val details = Field("description", "Описание", "Дополнительные детали для команды.", "multi", false)
 private val reason = Field("reason", "Причина", "Объясните изменение участникам и для истории.", "multi")
 private val timeFields = listOf(
-    Field("date", "Дата", "Рабочий день на производстве.", "date"),
-    Field("startTime", "Начало", "Время в формате ЧЧ:ММ."),
-    Field("endTime", "Окончание", "Время позже начала в формате ЧЧ:ММ."),
+    Field("date", "Дата", "", "date"),
+    Field("startTime", "Начало", "", "time"),
+    Field("endTime", "Окончание", "", "time"),
 )
 private fun Draft.interval() = fields("date" to this["date"], "startTime" to this["startTime"], "endTime" to this["endTime"])
 
@@ -162,17 +193,30 @@ fun orderDraft(page: Page, order: Record? = null): Draft {
     }
 }
 
-fun workDraft(page: Page, orderId: Long, stages: List<Record>, work: Record? = null): Draft {
+fun stageDraft(page: Page, existing: List<Record>) = Draft("Новый этап", page,
+    listOf(Field("name", "Название этапа", "Этап объединяет работы одного заказа. Работы можно добавить позже.")),
+    submitTitle = "Создать этап", extraCheck = { d, _ ->
+        when {
+            d["name"].length > 200 -> mapOf("name" to "Допустимо до 200 символов.")
+            existing.any { it.text("name") == d["name"] } -> mapOf("name" to "Такой этап уже есть в заказе.")
+            else -> emptyMap()
+        }
+    }) { d ->
+    Command("POST", "${page.path}/stages", fields("name" to d["name"]), success = "Этап создан.",
+        verified = { result -> result.records().any { it.text("name") == d["name"] } })
+}
+
+fun workDraft(page: Page, orderId: Long, stages: List<Record>, work: Record? = null, stage: String = ""): Draft {
     val editing = work != null
     val fields = listOf(
         Field("title", "Название работы", "Коротко назовите результат работы."),
-        Field("stage", "Этап", "Выберите этап или введите новый.", options = stages.map { Option(it.text("name"), it.text("name")) }),
+        Field("stage", "Этап", "", "choice", options = stages.map { it.text("name") }.map { Option(it, it) }),
         Field("minParticipants", "Минимум участников", "Сколько сотрудников нужно для выполнения.", "number"),
         Field("deadline", "Срок работы", "Можно оставить пустым.", "date", false), details,
     )
     val path = if (editing) "/api/works/${work.id()}" else "/api/orders/$orderId/works"
     return Draft(if (editing) "Изменить работу" else "Добавить работу", page, fields,
-        work?.let { input(it, "title", "stage", "deadline", "description", "minParticipants") } ?: mapOf("minParticipants" to "1"),
+        work?.let { input(it, "title", "stage", "deadline", "description", "minParticipants") } ?: mapOf("minParticipants" to "2", "stage" to stage),
         if (editing) "Сохранить работу" else "Добавить работу",
     ) { d ->
         Command(if (editing) "PUT" else "POST", path,
@@ -189,9 +233,11 @@ fun intervalDraft(page: Page, day: String, interval: Record? = null): Draft {
     return Draft(if (id == null) "Добавить интервал" else "Изменить интервал", page, timeFields,
         interval?.let { input(it, "date", "startTime", "endTime").mapValues { (key, value) -> if (key == "date") value else value.take(5) } }
             ?: mapOf("date" to day, "startTime" to "09:00", "endTime" to "18:00"),
-        "Сохранить интервал",
+        "Сохранить интервал", newInterval = id == null,
     ) { d ->
         Command(if (id == null) "POST" else "PUT", path, d.interval(), verifyPath = root,
+            confirm = if (interval != null && (d["date"] != interval.text("date") || d["startTime"] > interval.text("startTime").take(5) || d["endTime"] < interval.text("endTime").take(5)))
+                "Изменить доступность? Согласованные сессии вне нового интервала будут отменены. Участники получат уведомления." else null,
             verified = if (id == null) null else { value ->
                 value.records().any { row -> row.id() == id && row.text("date") == d["date"] && row.period() == "${d["startTime"]}–${d["endTime"]}" }
             }, availability = true)
@@ -199,7 +245,7 @@ fun intervalDraft(page: Page, day: String, interval: Record? = null): Draft {
 }
 
 fun sessionDraft(page: Page, user: Account, work: Record, day: String, execution: Record? = null, slot: Record? = null): Draft {
-    val move = execution != null && execution.execution().text("status") != "CANCELLED" && slot == null
+    val move = execution != null && execution.execution().text("status") != "CANCELLED"
     val previous = execution?.execution()
     val whenOn = slot ?: previous?.takeIf { move }
     val initial = whenOn?.let { input(it, "date", "startTime", "endTime").mapValues { (key, value) -> if (key == "date") value else value.take(5) } }
@@ -216,23 +262,24 @@ fun sessionDraft(page: Page, user: Account, work: Record, day: String, execution
         val specifics = fields("participantIds" to d.selected, "reason" to d["reason"].ifBlank { null }, "creatorId" to user.employee)
         Command("POST", path, Record(d.interval() + specifics),
             success = if (move) "Новое время отправлено на согласование." else "Предложение сохранено.",
-            confirm = if (move) "Старая сессия будет отменена. Участники получат новое приглашение." else null,
+            confirm = if (move) "${d["date"]} · ${d["startTime"]}–${d["endTime"]}\nСтарая сессия будет отменена. Участники получат новое приглашение." else null,
             verifyPath = workPath, next = { response -> response.record().execution().id()?.let { Page(Screen.SESSION, it) } })
     }
 }
 
-fun resultDraft(page: Page, employee: Long): Draft = Draft("Записать результат", page,
-    listOf(Field("result", "Итог", "Выберите, как завершилась сессия.", "choice", options = listOf(
+fun resultDraft(page: Page, employee: Long, context: String): Draft = Draft("Как прошла сессия?", page,
+    listOf(Field("result", "Итог", context, "choice", options = listOf(
         Option("WORKED", "Поработали"), Option("COMPLETED", "Завершили"), Option("NOT_STARTED", "Не приступили"),
-    )), Field("report", "Пояснение", "Для «Поработали» кратко опишите выполненное.", "multi", false)),
-    mapOf("result" to "COMPLETED"), "Сохранить результат",
+    )), Field("report", "Что сделали?", "", "multi", false)),
+    submitTitle = "Сохранить результат",
     extraCheck = { draft, _ -> if (draft["result"] == "WORKED" && draft["report"].isBlank()) mapOf("report" to "Добавьте краткий отчёт.") else emptyMap() },
 ) { d ->
     val path = "${page.path}/result"
     Command("POST", path, fields("employeeId" to employee, "result" to d["result"],
         "report" to d["report"].ifBlank { null }.takeUnless { d["result"] == "NOT_STARTED" },
         "reason" to d["report"].ifBlank { null }.takeIf { d["result"] == "NOT_STARTED" }),
-        confirm = "Общий результат увидят участники. После сохранения его изменить нельзя.",
+        success = "Результат сохранён для всех участников.",
+        confirm = "${d.inputs.first().options.first { it.value == d["result"] }.label}\n${d["report"]}\nПосле сохранения общий результат изменить нельзя.",
         verified = { value -> value.record().let { it.id() != null && it.id("employeeId") == employee && it.text("result") == d["result"] &&
             it.text(if (d["result"] == "NOT_STARTED") "reason" else "report") == d["report"] } })
 }

@@ -12,8 +12,12 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 
-// Lucide icons, ISC license. See client/licenses/lucide.txt.
 private val paths = mapOf(
+    "down" to "M6 9l6 6 6-6",
+    "‹" to "M15 6l-6 6 6 6", "›" to "M9 6l6 6-6 6", "×" to "M6 6l12 12M6 18L18 6",
+    "+" to "M12 5v14M5 12h14", "edit" to "M4 16L17 3l4 4L8 20l-5 1zM14 6l4 4",
+    "«" to "M3 4h18v16H3zM9 4v16M17 9l-3 3 3 3",
+    "»" to "M3 4h18v16H3zM9 4v16M14 9l3 3-3 3",
     "plan" to "M8 2v4 M16 2v4 M5 4h14q2 0 2 2v14q0 2 -2 2h-14q-2 0 -2 -2v-14q0 -2 2 -2z M3 10h18 M8 14h.01 M12 14h.01 M16 14h.01 M8 18h.01 M12 18h.01 M16 18h.01",
     "orders" to "M9 2h6q1 0 1 1v2q0 1 -1 1h-6q-1 0 -1 -1v-2q0 -1 1 -1z M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2 M12 11h4 M12 16h4 M8 11h.01 M8 16h.01",
     "availability" to "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M12 6 12 12 16 14",
@@ -25,11 +29,11 @@ private val paths = mapOf(
 )
 
 @Composable
-internal fun NavigationIcon(name: String) {
+internal fun NavigationIcon(name: String, extent: Int = 20, color: androidx.compose.ui.graphics.Color = Ink) {
     val path = remember(name) { PathParser().parsePathString(paths[name] ?: paths.getValue("menu")).toPath() }
-    Canvas(Modifier.size(20.dp)) {
+    Canvas(Modifier.size(extent.dp)) {
         scale(size.width / 24f, size.height / 24f, pivot = androidx.compose.ui.geometry.Offset.Zero) {
-            drawPath(path, Ink, style = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(path, color, style = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
     }
 }
